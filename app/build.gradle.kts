@@ -96,5 +96,9 @@ dependencies {
         exclude(group = "org.json", module = "json")
     }
 
+    implementation(project(":watchshared"))
+    implementation("com.google.android.gms:play-services-wearable:18.2.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
+
     testImplementation("junit:junit:4.13.2")
 }

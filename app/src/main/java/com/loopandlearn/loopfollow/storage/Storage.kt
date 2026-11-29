@@ -33,6 +33,7 @@ object Storage {
     val maxFat = storageValue("maxFat", 30.0)
     val mealWithBolus = storageValue("mealWithBolus", false)
     val mealWithFatProtein = storageValue("mealWithFatProtein", false)
+    val watchRemoteCommands = storageValue("watchRemoteCommands", true)
 
     val backgroundRefreshType = storageValue("backgroundRefreshType", BackgroundRefreshType.FOREGROUND_SERVICE)
 

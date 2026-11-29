@@ -2,6 +2,7 @@ package com.loopandlearn.loopfollow.remote
 
 import com.loopandlearn.loopfollow.helpers.LogManager
 import com.loopandlearn.loopfollow.helpers.nowSeconds
+import com.loopandlearn.loopfollow.remotecore.TrioCommandsCore
 import com.loopandlearn.loopfollow.storage.Storage
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -10,34 +11,15 @@ import kotlinx.serialization.json.put
 import java.math.BigDecimal
 import java.util.UUID
 
-enum class TRCCommandType(val raw: String, val displayName: String) {
-    BOLUS("bolus", "Bolus"),
-    TEMP_TARGET("temp_target", "Temp Target"),
-    CANCEL_TEMP_TARGET("cancel_temp_target", "Cancel Temp Target"),
-    MEAL("meal", "Meal"),
-    START_OVERRIDE("start_override", "Start Override"),
-    CANCEL_OVERRIDE("cancel_override", "Cancel Override"),
-    EDIT_MEAL("edit_meal", "Edit Meal"),
-    DELETE_MEAL("delete_meal", "Delete Meal"),
-    SWITCH_PROFILE("switch_profile", "Switch Profile"),
-    SAVE_PROFILE("save_profile", "Save Profile"),
-    DELETE_PROFILE("delete_profile", "Delete Profile"),
-    SAVE_SCHEDULED_SWITCHES("save_scheduled_switches", "Save Scheduled Switches"),
-}
+typealias TRCCommandType = com.loopandlearn.loopfollow.remotecore.TRCCommandType
 
 /**
  * Sends Trio Remote Control commands: an encrypted payload in an APNs push to
  * the Trio phone, signed with the APNs key of Trio's team.
  */
 object TrioRemote {
-    // ANDROID-DEVIATION: No command carries a return_notification block; Android cannot receive APNs, and Trio
-    // applies every command without it. Results arrive through the Nightscout refresh.
-    private fun payload(type: TRCCommandType, build: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit = {}): JsonObject = buildJsonObject {
-        put("user", Storage.user.value)
-        put("command_type", type.raw)
-        put("timestamp", nowSeconds())
-        build()
-    }
+    private fun payload(type: TRCCommandType, build: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit = {}): JsonObject =
+        TrioCommandsCore.payload(Storage.user.value, type, nowSeconds(), build)
 
     suspend fun startOverride(name: String) = send(TRCCommandType.START_OVERRIDE, payload(TRCCommandType.START_OVERRIDE) { put("overrideName", name) }, RemoteCommandRefresh.Change.Override)
 
@@ -144,14 +126,7 @@ object TrioRemote {
         return runCatching { message(type, SecureMessenger(sharedSecret).encrypt(payload.toString())).toByteArray(Charsets.UTF_8).size }.getOrNull()
     }
 
-    private fun message(type: TRCCommandType, encrypted: String): String = buildJsonObject {
-        put("aps", buildJsonObject {
-            put("content-available", 1)
-            put("interruption-level", "time-sensitive")
-            put("alert", "Remote Command: ${type.displayName}")
-        })
-        put("encrypted_data", encrypted)
-    }.toString()
+    private fun message(type: TRCCommandType, encrypted: String): String = TrioCommandsCore.message(type, encrypted)
 
     private fun logMealCommand(error: String?, commandID: String, mealID: String) {
         if (error == null) LogManager.log(LogManager.Category.APNS, "Meal command sent command_id=$commandID meal_id=$mealID")

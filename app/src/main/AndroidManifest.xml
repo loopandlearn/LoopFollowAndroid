@@ -71,6 +71,15 @@
                 android:resource="@xml/glucose_widget_info" />
         </receiver>
         <service
+            android:name=".watch.WatchListenerService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.REQUEST_RECEIVED" />
+                <data android:scheme="wear" android:host="*" android:pathPrefix="/loopfollow/" />
+            </intent-filter>
+        </service>
+
+        <service
             android:name=".dream.GlucoseDream"
             android:exported="true"
             android:label="@string/dream_label"
