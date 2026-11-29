@@ -159,6 +159,7 @@ object MainEngine {
         scheduleAllTasks()
         scheduleLogCleanupTask()
         NightscoutSocketManager.connectIfNeeded()
+        com.loopandlearn.loopfollow.watch.WatchSessionManager.activate()
 
         // When an alarm is triggered, go to the snoozer tab.
         Observable.currentAlarm.flow.filterNotNull().onEach {

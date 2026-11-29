@@ -163,6 +163,7 @@ object OngoingNotification {
     fun refresh() {
         val context = LoopFollowApplication.instance
         runCatching { GlucoseWidget.updateAll(context) }
+        com.loopandlearn.loopfollow.watch.WatchSessionManager.requestUpdate("live")
         if (Storage.backgroundRefreshType.value == BackgroundRefreshType.NONE) return
         runCatching {
             context.getSystemService(NotificationManager::class.java).notify(LoopFollowService.ONGOING_ID, LoopFollowService.buildOngoing(context))

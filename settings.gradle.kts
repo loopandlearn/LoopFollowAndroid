@@ -14,3 +14,5 @@ dependencyResolutionManagement {
 }
 rootProject.name = "LoopFollowAndroid"
 include(":app")
+include(":wear")
+include(":watchshared")

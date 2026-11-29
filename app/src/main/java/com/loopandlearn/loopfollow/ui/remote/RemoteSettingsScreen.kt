@@ -86,6 +86,7 @@ fun RemoteSettingsScreen(onBack: () -> Unit, onImportExport: () -> Unit) {
     val device by Storage.device.flow.collectAsStateWithLifecycle()
     val mealWithBolus by Storage.mealWithBolus.flow.collectAsStateWithLifecycle()
     val mealWithFatProtein by Storage.mealWithFatProtein.flow.collectAsStateWithLifecycle()
+    val watchRemoteCommands by Storage.watchRemoteCommands.flow.collectAsStateWithLifecycle()
     val maxFutureCarbHours by Storage.loopMaxFutureCarbHours.flow.collectAsStateWithLifecycle()
     val incrementDetected by Storage.bolusIncrementDetected.flow.collectAsStateWithLifecycle()
     val bolusIncrement by Storage.bolusIncrement.flow.collectAsStateWithLifecycle()
@@ -174,6 +175,13 @@ fun RemoteSettingsScreen(onBack: () -> Unit, onImportExport: () -> Unit) {
                         FormDivider()
                         QuantityInputRow("Max Protein", maxProtein, { Storage.maxProtein.value = it }, "g", 1, 4, 0.0, 100.0, validation)
                     }
+                }
+                // ANDROID-DEVIATION: "Watch" and "phone" where iOS names the Apple Watch and iPhone.
+                formSection(
+                    header = "Watch",
+                    footer = "Commands from the LoopFollow watch app are sent by this phone, with the same guardrails as here. The phone must be within reach of the watch.",
+                ) {
+                    ToggleRow("Allow Commands from the Watch", watchRemoteCommands) { Storage.watchRemoteCommands.value = it }
                 }
             }
 

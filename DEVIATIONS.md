@@ -1,6 +1,6 @@
 # Intentional differences from LoopFollow for iOS
 
-The Android app follows the iOS app feature by feature. Where it behaves differently on purpose, the code says so with a comment that starts with `ANDROID-DEVIATION:`, and the difference is listed here. When an iOS change is brought over, check this list and `grep -rn "ANDROID-DEVIATION" app/src` first, so a deliberate difference is not synced away.
+The Android app follows the iOS app feature by feature. Where it behaves differently on purpose, the code says so with a comment that starts with `ANDROID-DEVIATION:`, and the difference is listed here. When an iOS change is brought over, check this list and `grep -rn "ANDROID-DEVIATION" app/src wear/src watchshared/src` first, so a deliberate difference is not synced away.
 
 Each entry: **title**: what differs and why. Code: Android location. iOS: the counterpart to compare against.
 
@@ -25,7 +25,7 @@ Each entry: **title**: what differs and why. Code: Android location. iOS: the co
 
 ## Not available on Android
 
-- **Apple Watch, CarPlay, Dynamic Island, app badge, calendar and contact-image tricks**: iOS-only system features. The onboarding completion screen leaves out the "Contact image" tip for the same reason. Code: `ui/onboarding/OnboardingScreen.kt` (`CompletionStep`). iOS: `Onboarding/Steps/CompletionStepView.swift`.
+- **CarPlay, Dynamic Island, app badge, calendar and contact-image tricks**: iOS-only system features. The onboarding completion screen leaves out the "Contact image" tip for the same reason. Code: `ui/onboarding/OnboardingScreen.kt` (`CompletionStep`). iOS: `Onboarding/Steps/CompletionStepView.swift`.
 
 ## Telemetry
 
@@ -87,3 +87,17 @@ Each entry: **title**: what differs and why. Code: Android location. iOS: the co
 ## Home
 
 - **BG and info table widths**: the BG block takes at least 55% of the row and the info table the rest, up to 250 dp, so the BG reading stays large on narrow phones and with larger text. iOS gives the table 160 to 250 points and the BG view the remaining width. Code: `ui/home/HomeScreen.kt` (`BGAndInfoRow`). iOS: `ViewControllers/MainHomeView.swift`.
+
+## Watch (Wear OS)
+
+The watch app is the `wear` module, built and signed with the phone app (same application ID and version, which the Wear OS Data Layer requires). Shared protocol and remote-command code is in `watchshared`.
+
+- **Data Layer instead of WatchConnectivity**: the phone publishes the state as a Data Layer item and answers the watch's requests (state, credentials, commands) through `WatchListenerService`; credentials go as a message to the watch, which asks for them when it has none. Code: `watch/WatchSessionManager.kt`, `watch/WatchCredentialsSync.kt`, `wear/.../WatchSession.kt`. iOS: `Watch/WatchSessionManager.swift`, `LoopFollowWatch/WatchSession.swift`.
+- **Insulin confirmation**: a full turn of the crown (or rotating bezel) in one direction; turning back takes progress away. The watch must have a screen lock and be unlocked. When its off-body sensor reports it on the wrist it sends right away; without that sensor, or off the wrist, the screen-lock prompt follows, which stands in for iOS wrist-detection authentication. A watch without a rotary input confirms insulin with a Send button and the screen-lock prompt. The ring shows a plain turn icon, since Wear OS exposes no wrist side to pick an arrow direction from (iOS `CrownSymbol`). Code: `wear/.../ui/CommandConfirmScreen.kt`, `wear/.../WatchAuth.kt`, `wear/.../Rotary.kt`. iOS: `LoopFollowWatch/Remote/CommandConfirmView.swift`.
+- **Crown steps**: Android reports crown turns in pixels; a full turn is computed from the rotary device's resolution, and amounts move a fixed number of steps per turn. Chart scrubbing also follows a horizontal drag, for watches without a crown. Code: `wear/.../Rotary.kt`, `wear/.../ui/AmountField.kt`, `wear/.../ui/ChartPage.kt`. iOS: `digitalCrownRotation` in `AmountField` and `ChartScrubView`.
+- **Complications**: short text (BG, with trend and age as the title) and long text (BG, trend, delta and age). Wear OS complications carry no chart and take their colors from the watch face, so there is no sparkline, range color or strikethrough; the age counts up on its own. Code: `wear/.../Complications.kt`. iOS: `LoopFollowWatchWidgets/GlucoseComplicationView.swift`.
+- **Commands without the phone**: signed with the APNs key from Remote Settings and sent without a return notification, as on the phone. The one-minute block between insulin commands starts before the push and stays when its outcome is unknown; iOS starts it after a successful push. Code: `wear/.../DirectCommandSender.kt`. iOS: `LoopFollowWatch/DirectCommandSender.swift`.
+- **No hub mode**: the Android app has no LoopFollow Hub, so the watch always asks the phone before fetching on its own. iOS: `WatchCredentials.phoneSleeps`.
+- **Emulator bridge**: debug builds on an emulator also talk over TCP through the host (`adb forward tcp:7010 tcp:7010` on the phone emulator), since two emulators pair over the Data Layer only through the Play Store companion app. Release builds have no bridge. Code: `app/src/debug/.../WatchDebugBridge.kt`, `wear/src/debug/.../WatchDebugBridge.kt`.
+- **Wording**: "phone" where iOS says "iPhone", and the Remote Settings toggle is "Allow Commands from the Watch". Code: `ui/remote/RemoteSettingsScreen.kt`. iOS: `Remote/Settings/RemoteSettingsView.swift`.
+
