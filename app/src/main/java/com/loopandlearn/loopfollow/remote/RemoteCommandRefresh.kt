@@ -35,8 +35,8 @@ object RemoteCommandRefresh {
     }
 
     /**
-     * The profile the newest switch was sent to, for up to two minutes after sending and until the loaded profiles show
-     * it active; null otherwise. Other commands leave it in place.
+     * The profile the newest switch was sent to, until the loaded profiles show it active, for at most two minutes
+     * after sending; null otherwise. Other commands leave it in place.
      */
     val waitingProfileSwitch = ObservableValue<String?>(null)
     private var waitingJob: Job? = null
