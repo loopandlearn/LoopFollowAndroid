@@ -42,4 +42,35 @@ class MealTimeTest {
         }.timeInMillis + (2 * 3600 + 10 * 60 + 20) * 1000L
         assertEquals(firstPass, resolve(2, 10, firstPass))
     }
+
+    @Test fun inTheSecondPassOfTheRepeatedHourThePickIsTheEarlierFirstOccurrence() {
+        val midnight = Calendar.getInstance(zone).apply {
+            clear()
+            set(2026, Calendar.OCTOBER, 25, 0, 0, 0)
+        }.timeInMillis
+        val secondPass = midnight + (3 * 3600 + 10 * 60 + 20) * 1000L
+        assertEquals(secondPass - 3600 * 1000L, resolve(2, 10, secondPass))
+    }
+
+    @Test fun aThirtyMinuteDaylightSavingShiftIsHandled() {
+        val lordHowe = TimeZone.getTimeZone("Australia/Lord_Howe")
+        val firstPass = Calendar.getInstance(lordHowe).apply {
+            clear()
+            set(2026, Calendar.APRIL, 5, 1, 40, 20)
+            set(Calendar.DST_OFFSET, 30 * 60 * 1000)
+        }.timeInMillis
+        assertEquals(firstPass, MealTime.nearestDate(1, 40, firstPass, lordHowe))
+    }
+
+    @Test fun theDayRollIsDecidedOnTheFirstOccurrence() {
+        val now = Calendar.getInstance(zone).apply {
+            clear()
+            set(2026, Calendar.OCTOBER, 25, 14, 0, 20)
+        }.timeInMillis
+        val next = Calendar.getInstance(zone).apply {
+            clear()
+            set(2026, Calendar.OCTOBER, 26, 2, 30, 20)
+        }.timeInMillis
+        assertEquals(next, resolve(2, 30, now))
+    }
 }

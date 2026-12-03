@@ -408,7 +408,7 @@ fun TrioMealScreen(onBack: () -> Unit) {
                     null
                 }
                 var message = "Are you sure you want to send the meal data"
-                message += if (mealAt != null) " for ${mealTimeText(context, mealAt)}?" else " now?"
+                message += if (mealAt != null) " for ${mealTimeText(mealAt)}?" else " now?"
                 if (carbs > 0) message += "\nCarbs: ${cFormat(carbs, 0)} g"
                 if (protein > 0) message += "\nProtein: ${cFormat(protein, 0)} g"
                 if (fat > 0) message += "\nFat: ${cFormat(fat, 0)} g"
@@ -640,8 +640,8 @@ fun TrioTempTargetScreen(onBack: () -> Unit) {
 }
 
 /** A meal time in milliseconds; a day other than today is named, as in "Yesterday, 11:50 PM". */
-private fun mealTimeText(context: android.content.Context, mealAt: Long): String {
-    val time = android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(mealAt))
+private fun mealTimeText(mealAt: Long): String {
+    val time = DateTimeUtils.shortTime(mealAt / 1000.0)
     if (android.text.format.DateUtils.isToday(mealAt)) return time
     val day = if (mealAt > System.currentTimeMillis()) "Tomorrow" else "Yesterday"
     return "$day, $time"

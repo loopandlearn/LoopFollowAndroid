@@ -17,15 +17,18 @@ object MealTime {
             set(Calendar.SECOND, now.get(Calendar.SECOND))
             set(Calendar.MILLISECOND, 0)
         }
-        val offset = today.timeInMillis - nowMillis
+        val first = firstOccurrence(today.timeInMillis, timeZone)
+        val offset = first - nowMillis
         if (offset > 12 * 3600 * 1000L) today.add(Calendar.DAY_OF_YEAR, -1)
         if (offset < -12 * 3600 * 1000L) today.add(Calendar.DAY_OF_YEAR, 1)
-        return firstOccurrence(today.timeInMillis, timeZone)
+        return if (offset in -12 * 3600 * 1000L..12 * 3600 * 1000L) first else firstOccurrence(today.timeInMillis, timeZone)
     }
 
     /** A wall time that occurs twice, in the hour repeated when daylight saving time ends, is its first occurrence. */
     private fun firstOccurrence(millis: Long, timeZone: TimeZone): Long {
-        val earlier = millis - timeZone.dstSavings.coerceAtLeast(3600 * 1000)
+        val shift = timeZone.getOffset(millis - 6 * 3600 * 1000L) - timeZone.getOffset(millis)
+        if (shift <= 0) return millis
+        val earlier = millis - shift
         val wall = { t: Long -> Calendar.getInstance(timeZone).apply { timeInMillis = t }.let { it.get(Calendar.HOUR_OF_DAY) to it.get(Calendar.MINUTE) } }
         return if (timeZone.getOffset(earlier) != timeZone.getOffset(millis) && wall(earlier) == wall(millis)) earlier else millis
     }
