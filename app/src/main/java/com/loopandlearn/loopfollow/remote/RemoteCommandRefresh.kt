@@ -11,7 +11,9 @@ import com.loopandlearn.loopfollow.storage.Observable
 import com.loopandlearn.loopfollow.storage.ObservableValue
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 
 /**
@@ -33,10 +35,11 @@ object RemoteCommandRefresh {
     }
 
     /**
-     * The profile a switch was sent to, while its early profile fetches run and the uploaded profiles do not show it
-     * active yet; null otherwise.
+     * The profile the newest switch was sent to, for up to two minutes after sending and until the loaded profiles show
+     * it active; null otherwise. Other commands leave it in place.
      */
     val waitingProfileSwitch = ObservableValue<String?>(null)
+    private var waitingJob: Job? = null
 
     /** Counts carb entry edits and deletes whose early fetches have finished, so the Treatments list can reload. */
     val carbEntryRefreshes = ObservableValue(0)
@@ -48,7 +51,7 @@ object RemoteCommandRefresh {
         pending?.cancel()
         LogManager.log(LogManager.Category.APNS, "Fetching Nightscout early until the ${change.name} shows up")
         val arrived = arrivalCheck(change)
-        waitingProfileSwitch.value = ((change as? Change.Profile)?.command as? ProfileCommand.Activate)?.profile?.name
+        ((change as? Change.Profile)?.command as? ProfileCommand.Activate)?.let { waitForSwitch(it.profile.name) }
         pending = MainEngine.scope.launch {
             var previous = 0.0
             for ((step, at) in delays.withIndex()) {
@@ -67,7 +70,17 @@ object RemoteCommandRefresh {
                 }
             }
             if (change == Change.CarbEntry) carbEntryRefreshes.value += 1
-            if (change is Change.Profile) waitingProfileSwitch.value = null
+        }
+    }
+
+    private fun waitForSwitch(name: String) {
+        waitingJob?.cancel()
+        waitingProfileSwitch.value = name
+        waitingJob = MainEngine.scope.launch {
+            withTimeoutOrNull((delays.last() * 1000).toLong()) {
+                TherapyProfiles.current.flow.first { set -> set?.profile(name)?.let { set.isActive(it) } == true }
+            }
+            waitingProfileSwitch.value = null
         }
     }
 

@@ -442,9 +442,8 @@ fun TherapyProfilesScreen(remote: ProfileRemote, nav: NavStack, onBack: () -> Un
             noteSection(DOSING_NOTE)
             val set = profileSet
             if (set != null && visibleProfiles(set).isNotEmpty()) {
-                // ANDROID-DEVIATION: a sent switch shows as waiting while the early profile fetches run, until the
-                // uploaded profiles show it active; Android gets no reply, so there is no confirmed, refused or
-                // no-reply state.
+                // ANDROID-DEVIATION: a sent switch shows as waiting for up to two minutes, until the uploaded profiles
+                // show it active; Android gets no reply, so there is no confirmed, refused or no-reply state.
                 val waiting = visibleProfiles(set).firstOrNull { it.name == waitingSwitch && !set.isActive(it) }
                 val footer = listOfNotNull(
                     waiting?.let {
@@ -571,7 +570,8 @@ fun TherapyProfilePreviewScreen(remote: ProfileRemote, name: String, nav: NavSta
     }
 
     // ANDROID-DEVIATION: A sent command shows "Command Sent" and returns to the list, where the change shows once the
-    // app uploads its profiles; Android cannot receive the app's reply push, so there is no waiting state or reply alert.
+    // app uploads its profiles; Android cannot receive the app's reply push, so the send button has no waiting state and
+    // there is no reply alert.
     fun send(kind: ProfileCommandKind, fingerprint: String) {
         val current = TherapyProfiles.current.value?.profile(name) ?: return
         if (current.fingerprint != fingerprint) {
