@@ -265,6 +265,7 @@ data class RemoteSettingsExport(
     val productionEnvironment: Boolean,
     val loopAPNSQrCodeURL: String,
     val loopMaxFutureCarbHours: Int?,
+    val loopLollipopAbsorptionMinutes: Int?,
     val device: String,
 ) {
     fun applyToStorage() {
@@ -283,6 +284,7 @@ data class RemoteSettingsExport(
         Storage.productionEnvironment.value = productionEnvironment
         Storage.loopAPNSQrCodeURL.value = loopAPNSQrCodeURL
         loopMaxFutureCarbHours?.let { Storage.loopMaxFutureCarbHours.value = it }
+        loopLollipopAbsorptionMinutes?.let { Storage.loopLollipopAbsorptionMinutes.value = it }
 
         // The device type is set from the import until Nightscout reports it.
         if (device.isNotEmpty()) {
@@ -380,6 +382,7 @@ data class RemoteSettingsExport(
         put("productionEnvironment", productionEnvironment)
         put("loopAPNSQrCodeURL", loopAPNSQrCodeURL)
         loopMaxFutureCarbHours?.let { put("loopMaxFutureCarbHours", it) }
+        loopLollipopAbsorptionMinutes?.let { put("loopLollipopAbsorptionMinutes", it) }
         put("device", device)
     }
 
@@ -401,6 +404,7 @@ data class RemoteSettingsExport(
             productionEnvironment = Storage.productionEnvironment.value,
             loopAPNSQrCodeURL = Storage.loopAPNSQrCodeURL.value,
             loopMaxFutureCarbHours = Storage.loopMaxFutureCarbHours.value,
+            loopLollipopAbsorptionMinutes = Storage.loopLollipopAbsorptionMinutes.value,
             device = Storage.device.value,
         )
 
@@ -425,6 +429,7 @@ data class RemoteSettingsExport(
                 productionEnvironment = obj.requireBool("productionEnvironment"),
                 loopAPNSQrCodeURL = obj.requireString("loopAPNSQrCodeURL"),
                 loopMaxFutureCarbHours = obj.optionalInt("loopMaxFutureCarbHours"),
+                loopLollipopAbsorptionMinutes = obj.optionalInt("loopLollipopAbsorptionMinutes"),
                 device = obj.requireString("device"),
             )
         }
