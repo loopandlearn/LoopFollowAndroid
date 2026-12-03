@@ -30,8 +30,8 @@ object VolumeButtonSnooze {
 
     private var alarmStartedAt: Long? = null
     private var lastSnoozeAt = 0L
-    private var ownVolumeChangeAt = 0L
-    private var ownVolumeChangeValue = -1
+    /** Alarm stream values LoopFollow set, with when it set them. */
+    private val ownVolumeChanges = ArrayDeque<Pair<Long, Int>>()
     private var registered = false
 
     private val context: Context get() = LoopFollowApplication.instance
@@ -51,8 +51,15 @@ object VolumeButtonSnooze {
 
     /** Marks LoopFollow setting the alarm stream to [value] itself, so that change is not taken for a button press. */
     fun noteOwnVolumeChange(value: Int) {
-        ownVolumeChangeAt = SystemClock.elapsedRealtime()
-        ownVolumeChangeValue = value
+        val now = SystemClock.elapsedRealtime()
+        dropExpiredOwnChanges(now)
+        ownVolumeChanges.addLast(now to value)
+    }
+
+    private fun dropExpiredOwnChanges(now: Long) {
+        while (ownVolumeChanges.isNotEmpty() && now - ownVolumeChanges.first().first >= OWN_CHANGE_GRACE_MS) {
+            ownVolumeChanges.removeFirst()
+        }
     }
 
     /**
@@ -60,11 +67,12 @@ object VolumeButtonSnooze {
      * another stream or another value; a broadcast without them counts as LoopFollow's own.
      */
     private fun isOwnVolumeChange(intent: Intent): Boolean {
-        if (SystemClock.elapsedRealtime() - ownVolumeChangeAt >= OWN_CHANGE_GRACE_MS) return false
+        dropExpiredOwnChanges(SystemClock.elapsedRealtime())
+        if (ownVolumeChanges.isEmpty()) return false
         val stream = intent.getIntExtra(EXTRA_VOLUME_STREAM_TYPE, -1)
         val value = intent.getIntExtra(EXTRA_VOLUME_STREAM_VALUE, -1)
         if (stream == -1 || value == -1) return true
-        return stream == AudioManager.STREAM_ALARM && value == ownVolumeChangeValue
+        return stream == AudioManager.STREAM_ALARM && ownVolumeChanges.any { it.second == value }
     }
 
     /** Handles a volume key press from the foreground activity; true when it snoozed the alarm. */
