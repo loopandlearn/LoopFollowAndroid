@@ -312,12 +312,7 @@ fun TrioMealScreen(onBack: () -> Unit) {
     fun send() {
         busy = true
         val scheduled = if (scheduling) selectedTime?.let { (h, m) ->
-            val now = Calendar.getInstance()
-            Calendar.getInstance().apply {
-                set(Calendar.HOUR_OF_DAY, h)
-                set(Calendar.MINUTE, m)
-                set(Calendar.SECOND, now.get(Calendar.SECOND))
-            }.timeInMillis / 1000.0
+            com.loopandlearn.loopfollow.remote.MealTime.nearestDate(h, m) / 1000.0
         } else {
             null
         }
@@ -380,8 +375,8 @@ fun TrioMealScreen(onBack: () -> Unit) {
                             QuantityInputRow("Bolus Amount", bolus, { bolus = it }, "U", InsulinFormatter.fractionDigits, 4, 0.0, Storage.maxBolus.value, validation)
                         }
                     }
-                    formSection(header = "Schedule") {
-                        ToggleRow("Schedule for later", scheduling) {
+                    formSection(header = "Meal Time") {
+                        ToggleRow("Adjust meal time", scheduling) {
                             scheduling = it
                             if (it && selectedTime == null) {
                                 val c = Calendar.getInstance()
@@ -400,7 +395,7 @@ fun TrioMealScreen(onBack: () -> Unit) {
                             }
                             if (withBolus && bolus > 0) {
                                 FormDivider()
-                                FormRow { Text("Note: The meal will be scheduled, but the bolus is enacted immediately.", fontSize = 15.sp, color = colors.secondaryText) }
+                                FormRow { Text("Note: The meal uses the adjusted time, but the bolus is enacted immediately.", fontSize = 15.sp, color = colors.secondaryText) }
                             }
                         }
                     }
@@ -412,7 +407,7 @@ fun TrioMealScreen(onBack: () -> Unit) {
                 if (b > Storage.maxBolus.value) return@BottomActionButton
                 var message = "Are you sure you want to send the meal data"
                 message += if (scheduling && selectedTime != null) {
-                    " for ${com.loopandlearn.loopfollow.ui.alarms.formatTimeOfDay(context, com.loopandlearn.loopfollow.alarm.TimeOfDay(selectedTime!!.first, selectedTime!!.second))}?"
+                    " for ${mealTimeText(context, selectedTime!!.first, selectedTime!!.second)}?"
                 } else {
                     " now?"
                 }
@@ -644,4 +639,14 @@ fun TrioTempTargetScreen(onBack: () -> Unit) {
         )
     }
     RemoteAlertDialog(alert) { alert = null }
+}
+
+/** The meal time a picked hour and minute stands for; a day other than today is named, as in "Yesterday, 11:50 PM". */
+private fun mealTimeText(context: android.content.Context, hour: Int, minute: Int): String {
+    val now = System.currentTimeMillis()
+    val meal = com.loopandlearn.loopfollow.remote.MealTime.nearestDate(hour, minute, now)
+    val time = com.loopandlearn.loopfollow.ui.alarms.formatTimeOfDay(context, com.loopandlearn.loopfollow.alarm.TimeOfDay(hour, minute))
+    if (android.text.format.DateUtils.isToday(meal)) return time
+    val day = if (meal > now) "Tomorrow" else "Yesterday"
+    return "$day, $time"
 }

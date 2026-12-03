@@ -1,0 +1,37 @@
+package com.loopandlearn.loopfollow.remote
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import java.util.Calendar
+import java.util.TimeZone
+
+class MealTimeTest {
+    private val zone = TimeZone.getTimeZone("Europe/Stockholm")
+
+    private fun date(day: Int, hour: Int, minute: Int, second: Int = 0): Long = Calendar.getInstance(zone).apply {
+        clear()
+        set(2026, Calendar.NOVEMBER, day, hour, minute, second)
+    }.timeInMillis
+
+    private fun resolve(hour: Int, minute: Int, now: Long) = MealTime.nearestDate(hour, minute, now, zone)
+
+    @Test fun aLateEveningTimePickedJustAfterMidnightIsYesterday() {
+        assertEquals(date(21, 23, 50), resolve(23, 50, date(22, 0, 10)))
+    }
+
+    @Test fun aTimeJustAfterMidnightPickedLateInTheEveningIsTomorrow() {
+        assertEquals(date(23, 0, 10), resolve(0, 10, date(22, 23, 50)))
+    }
+
+    @Test fun anHourAheadStaysToday() {
+        assertEquals(date(22, 13, 0), resolve(13, 0, date(22, 12, 0)))
+    }
+
+    @Test fun anHourBackStaysToday() {
+        assertEquals(date(22, 11, 0), resolve(11, 0, date(22, 12, 0)))
+    }
+
+    @Test fun theSecondsComeFromNow() {
+        assertEquals(date(22, 11, 0, 37), resolve(11, 0, date(22, 12, 0, 37)))
+    }
+}
