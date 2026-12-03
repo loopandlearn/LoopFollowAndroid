@@ -72,6 +72,14 @@ class LastLoopTimeTest {
         assertNull(LastLoopTime.resolve(trioStatus(enacted(enactedAt, received = false))))
     }
 
+    @Test fun trioEnactedWithReceivedZeroGivesNoLoopTime() {
+        val enacted = buildJsonObject {
+            put("timestamp", enactedAt)
+            put("received", 0)
+        }
+        assertNull(LastLoopTime.resolve(trioStatus(enacted)))
+    }
+
     @Test fun trioEnactedWithoutReceivedUsesItsTimestamp() {
         assertEquals(seconds(enactedAt), LastLoopTime.resolve(trioStatus(enacted(enactedAt, received = null)))!!, 0.0)
     }

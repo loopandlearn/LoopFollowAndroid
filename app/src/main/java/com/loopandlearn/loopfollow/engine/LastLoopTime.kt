@@ -2,6 +2,7 @@ package com.loopandlearn.loopfollow.engine
 
 import com.loopandlearn.loopfollow.nightscout.NightscoutUtils
 import com.loopandlearn.loopfollow.nightscout.bool
+import com.loopandlearn.loopfollow.nightscout.double
 import com.loopandlearn.loopfollow.nightscout.obj
 import com.loopandlearn.loopfollow.nightscout.string
 import kotlinx.serialization.json.JsonObject
@@ -25,7 +26,7 @@ object LastLoopTime {
 
         val enacted = deviceStatus.obj("openaps")?.obj("enacted")
         if (deviceStatus.string("device") == "Trio" && enacted != null) {
-            if (enacted.bool("received") == false) return null
+            if (enacted.bool("received") == false || enacted.double("received") == 0.0) return null
             enacted.string("timestamp")?.let(parse)?.let { return it }
         }
 
