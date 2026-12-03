@@ -489,6 +489,7 @@ fun LoopCarbsScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val maxCarbs by Storage.maxCarbs.flow.collectAsStateWithLifecycle()
     val maxFutureHours by Storage.loopMaxFutureCarbHours.flow.collectAsStateWithLifecycle()
+    val lollipopAbsorptionMinutes by Storage.loopLollipopAbsorptionMinutes.flow.collectAsStateWithLifecycle()
     var carbs by remember { mutableStateOf(0.0) }
     var absorptionHours by remember { mutableIntStateOf(3) }
     var absorptionMinutes by remember { mutableIntStateOf(0) }
@@ -645,7 +646,7 @@ fun LoopCarbsScreen(onBack: () -> Unit) {
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 FoodTypeButton("🍭", foodType) {
                                     foodType = "🍭"
-                                    setAbsorptionTime(0, 30)
+                                    setAbsorptionTime(lollipopAbsorptionMinutes / 60, lollipopAbsorptionMinutes % 60)
                                 }
                                 FoodTypeButton("🌮", foodType) {
                                     foodType = "🌮"

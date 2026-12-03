@@ -200,6 +200,7 @@ object Storage {
 
     val loopAPNSQrCodeURL = storageValue("loopAPNSQrCodeURL", "", secret = true)
     val loopMaxFutureCarbHours = storageValue("loopMaxFutureCarbHours", 1)
+    val loopLollipopAbsorptionMinutes = storageValue("loopLollipopAbsorptionMinutes", 30)
 
     val bolusIncrement = storageValue("bolusIncrement", 0.05)
     val bolusIncrementDetected = storageValue("bolusIncrementDetected", false)
