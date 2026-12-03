@@ -32,6 +32,12 @@ object RemoteCommandRefresh {
         data object CarbEntry : Change("carb entry change")
     }
 
+    /**
+     * The profile a switch was sent to, while its early profile fetches run and the uploaded profiles do not show it
+     * active yet; null otherwise.
+     */
+    val waitingProfileSwitch = ObservableValue<String?>(null)
+
     /** Counts carb entry edits and deletes whose early fetches have finished, so the Treatments list can reload. */
     val carbEntryRefreshes = ObservableValue(0)
 
@@ -42,6 +48,7 @@ object RemoteCommandRefresh {
         pending?.cancel()
         LogManager.log(LogManager.Category.APNS, "Fetching Nightscout early until the ${change.name} shows up")
         val arrived = arrivalCheck(change)
+        waitingProfileSwitch.value = ((change as? Change.Profile)?.command as? ProfileCommand.Activate)?.profile?.name
         pending = MainEngine.scope.launch {
             var previous = 0.0
             for ((step, at) in delays.withIndex()) {
@@ -60,6 +67,7 @@ object RemoteCommandRefresh {
                 }
             }
             if (change == Change.CarbEntry) carbEntryRefreshes.value += 1
+            if (change is Change.Profile) waitingProfileSwitch.value = null
         }
     }
 

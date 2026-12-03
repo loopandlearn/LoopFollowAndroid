@@ -54,6 +54,7 @@ import com.loopandlearn.loopfollow.helpers.LogManager
 import com.loopandlearn.loopfollow.remote.AuthResult
 import com.loopandlearn.loopfollow.remote.AuthService
 import com.loopandlearn.loopfollow.remote.RemoteCommandMessage
+import com.loopandlearn.loopfollow.remote.RemoteCommandRefresh
 import com.loopandlearn.loopfollow.remote.APNSDelivery
 import com.loopandlearn.loopfollow.remote.profiles.EditableSegment
 import com.loopandlearn.loopfollow.remote.profiles.ProfileCommand
@@ -428,6 +429,7 @@ private fun LazyListScope.profileValuesSection(
 fun TherapyProfilesScreen(remote: ProfileRemote, nav: NavStack, onBack: () -> Unit) {
     val colors = LocalAppColors.current
     val profileSet by TherapyProfiles.current.flow.collectAsStateWithLifecycle()
+    val waitingSwitch by RemoteCommandRefresh.waitingProfileSwitch.flow.collectAsStateWithLifecycle()
     val commands = acceptedCommands(remote)
     val canSave = remote.supports(ProfileCommandKind.SAVE, commands)
     LaunchedEffect(Unit) { TherapyProfiles.refresh() }
@@ -440,13 +442,27 @@ fun TherapyProfilesScreen(remote: ProfileRemote, nav: NavStack, onBack: () -> Un
             noteSection(DOSING_NOTE)
             val set = profileSet
             if (set != null && visibleProfiles(set).isNotEmpty()) {
-                formSection(header = "Profiles", footer = set.uploadedAt?.let { "Uploaded by ${remote.appName} ${DateTimeUtils.formattedDate(it)}." }) {
+                // ANDROID-DEVIATION: a sent switch shows as waiting while the early profile fetches run, until the
+                // uploaded profiles show it active; Android gets no reply, so there is no confirmed, refused or
+                // no-reply state.
+                val waiting = visibleProfiles(set).firstOrNull { it.name == waitingSwitch && !set.isActive(it) }
+                val footer = listOfNotNull(
+                    waiting?.let {
+                        "The switch to “${it.name}” was sent. The list shows it as active once ${remote.appName} uploads it. " +
+                            "Until then ${remote.appName} may still be dosing with the profile marked Active."
+                    },
+                    set.uploadedAt?.let { "Uploaded by ${remote.appName} ${DateTimeUtils.formattedDate(it)}." },
+                ).joinToString("\n").ifEmpty { null }
+                formSection(header = "Profiles", footer = footer) {
                     visibleProfiles(set).forEachIndexed { i, profile ->
                         if (i > 0) FormDivider()
                         FormRow(onClick = { nav.push(Route.TherapyProfilePreview(remote, profile.name)) }) {
                             FormText(profile.name, modifier = Modifier.weight(1f))
                             if (set.isActive(profile)) {
                                 Text("Active", fontSize = 12.sp, color = colors.green)
+                                Spacer(Modifier.width(4.dp))
+                            } else if (profile == waiting) {
+                                Text("Sent, waiting for ${remote.appName}", fontSize = 12.sp, color = colors.secondaryText)
                                 Spacer(Modifier.width(4.dp))
                             }
                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = colors.gray.copy(alpha = 0.6f))
