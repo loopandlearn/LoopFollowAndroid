@@ -191,7 +191,6 @@ object MainEngine {
         merge(
             Storage.url.flow.drop(1).map { },
             Storage.token.flow.drop(1).map { },
-            Storage.backgroundRefreshType.flow.drop(1).map { },
             Storage.downloadTreatments.flow.drop(1).filter { !it }.map { },
         ).onEach { Observable.treatmentsKnownThroughID.value = null }.launchIn(scope)
 
