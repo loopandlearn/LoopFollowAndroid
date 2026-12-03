@@ -44,7 +44,7 @@ import com.loopandlearn.loopfollow.ui.theme.LoopFollowTheme
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 
-class MainActivity : FragmentActivity() {
+class LoopFollowActivity : FragmentActivity() {
     /** True while the keyguard is up; the app then shows only the Snoozer for an active alarm. */
     private val keyguardLocked = mutableStateOf(false)
 

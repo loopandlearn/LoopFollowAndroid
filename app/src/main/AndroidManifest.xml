@@ -32,16 +32,17 @@
             android:theme="@style/Theme.LoopFollow" />
 
         <activity
-            android:name=".ui.MainActivity"
+            android:name=".ui.LoopFollowActivity"
             android:exported="true"
             android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|fontScale|density|locale|layoutDirection"
             android:windowSoftInputMode="adjustResize" />
 
-        <!-- One launcher entry per app icon; AppIconManager enables the chosen one. -->
+        <!-- One launcher entry per app icon; AppIconManager enables the chosen one. Classic keeps the
+             component name of the launcher entry that home screen shortcuts already point at. -->
         <activity-alias
-            android:name=".AppIconClassic"
-            android:targetActivity=".ui.MainActivity"
+            android:name=".ui.MainActivity"
+            android:targetActivity=".ui.LoopFollowActivity"
             android:enabled="true"
             android:exported="true"
             android:icon="@mipmap/ic_launcher"
@@ -53,7 +54,7 @@
         </activity-alias>
         <activity-alias
             android:name=".AppIconPink"
-            android:targetActivity=".ui.MainActivity"
+            android:targetActivity=".ui.LoopFollowActivity"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_pink"
@@ -65,7 +66,7 @@
         </activity-alias>
         <activity-alias
             android:name=".AppIconLavender"
-            android:targetActivity=".ui.MainActivity"
+            android:targetActivity=".ui.LoopFollowActivity"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_lavender"
@@ -77,7 +78,7 @@
         </activity-alias>
         <activity-alias
             android:name=".AppIconMint"
-            android:targetActivity=".ui.MainActivity"
+            android:targetActivity=".ui.LoopFollowActivity"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_mint"
@@ -89,7 +90,7 @@
         </activity-alias>
         <activity-alias
             android:name=".AppIconMidnight"
-            android:targetActivity=".ui.MainActivity"
+            android:targetActivity=".ui.LoopFollowActivity"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_midnight"
@@ -101,7 +102,7 @@
         </activity-alias>
         <activity-alias
             android:name=".AppIconSpring"
-            android:targetActivity=".ui.MainActivity"
+            android:targetActivity=".ui.LoopFollowActivity"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_spring"
@@ -113,7 +114,7 @@
         </activity-alias>
         <activity-alias
             android:name=".AppIconSummer"
-            android:targetActivity=".ui.MainActivity"
+            android:targetActivity=".ui.LoopFollowActivity"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_summer"
@@ -125,7 +126,7 @@
         </activity-alias>
         <activity-alias
             android:name=".AppIconAutumn"
-            android:targetActivity=".ui.MainActivity"
+            android:targetActivity=".ui.LoopFollowActivity"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_autumn"
@@ -137,7 +138,7 @@
         </activity-alias>
         <activity-alias
             android:name=".AppIconWinter"
-            android:targetActivity=".ui.MainActivity"
+            android:targetActivity=".ui.LoopFollowActivity"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_winter"

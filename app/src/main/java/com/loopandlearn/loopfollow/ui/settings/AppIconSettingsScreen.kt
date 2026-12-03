@@ -3,6 +3,7 @@ package com.loopandlearn.loopfollow.ui.settings
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -50,24 +51,26 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.loopandlearn.loopfollow.LoopFollowApplication
 import com.loopandlearn.loopfollow.R
 import com.loopandlearn.loopfollow.helpers.LogManager
+import com.loopandlearn.loopfollow.storage.Observable
 import com.loopandlearn.loopfollow.ui.components.NavScreen
 import com.loopandlearn.loopfollow.ui.theme.LocalAppColors
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
-enum class AppIconOption(val displayName: String, @DrawableRes val preview: Int, @DrawableRes val previewDark: Int) {
-    CLASSIC("Classic", R.drawable.app_icon_preview_classic, R.drawable.app_icon_preview_classic_dark),
-    PINK("Pink", R.drawable.app_icon_preview_pink, R.drawable.app_icon_preview_pink_dark),
-    LAVENDER("Lavender", R.drawable.app_icon_preview_lavender, R.drawable.app_icon_preview_lavender_dark),
-    MINT("Mint", R.drawable.app_icon_preview_mint, R.drawable.app_icon_preview_mint_dark),
-    MIDNIGHT("Midnight", R.drawable.app_icon_preview_midnight, R.drawable.app_icon_preview_midnight_dark),
-    SPRING("Spring", R.drawable.app_icon_preview_spring, R.drawable.app_icon_preview_spring_dark),
-    SUMMER("Summer", R.drawable.app_icon_preview_summer, R.drawable.app_icon_preview_summer_dark),
-    AUTUMN("Autumn", R.drawable.app_icon_preview_autumn, R.drawable.app_icon_preview_autumn_dark),
-    WINTER("Winter", R.drawable.app_icon_preview_winter, R.drawable.app_icon_preview_winter_dark);
+// ANDROID-DEVIATION: one preview per icon, the light one, since that is what the launcher shows in either appearance.
+enum class AppIconOption(val displayName: String, @DrawableRes val preview: Int) {
+    CLASSIC("Classic", R.drawable.app_icon_preview_classic),
+    PINK("Pink", R.drawable.app_icon_preview_pink),
+    LAVENDER("Lavender", R.drawable.app_icon_preview_lavender),
+    MINT("Mint", R.drawable.app_icon_preview_mint),
+    MIDNIGHT("Midnight", R.drawable.app_icon_preview_midnight),
+    SPRING("Spring", R.drawable.app_icon_preview_spring),
+    SUMMER("Summer", R.drawable.app_icon_preview_summer),
+    AUTUMN("Autumn", R.drawable.app_icon_preview_autumn),
+    WINTER("Winter", R.drawable.app_icon_preview_winter);
 
     /** The launcher activity-alias in AndroidManifest.xml that shows this icon. */
-    val aliasClassName: String get() = "$NAMESPACE.AppIcon$displayName"
+    val aliasClassName: String get() = if (this == CLASSIC) "$NAMESPACE.ui.MainActivity" else "$NAMESPACE.AppIcon$displayName"
 
     companion object {
         /** The manifest namespace, which alias names are resolved against; the application ID can carry a suffix. */
@@ -81,6 +84,10 @@ enum class AppIconOption(val displayName: String, @DrawableRes val preview: Int,
         /** The option whose alias is enabled, given each alias's component enabled state. */
         fun fromEnabledStates(stateOf: (String) -> Int): AppIconOption =
             entries.firstOrNull { isEnabled(it, stateOf(it.aliasClassName)) } ?: CLASSIC
+
+        /** How many aliases are enabled; anything but one means no launcher entry or several. */
+        fun enabledCount(stateOf: (String) -> Int): Int =
+            entries.count { isEnabled(it, stateOf(it.aliasClassName)) }
     }
 }
 
@@ -97,41 +104,69 @@ object AppIconManager {
     private var pending = false
     private var observing = false
 
-    private fun read(): AppIconOption {
-        val pm = context.packageManager
-        return AppIconOption.fromEnabledStates { pm.getComponentEnabledSetting(ComponentName(context, it)) }
+    private fun stateOf(className: String): Int =
+        context.packageManager.getComponentEnabledSetting(ComponentName(context, className))
+
+    private fun read(): AppIconOption = AppIconOption.fromEnabledStates(::stateOf)
+
+    /**
+     * Run at app start: with no launcher entry, Classic is enabled at once (enabling removes no task); with
+     * several, the first is applied on the next background.
+     */
+    fun reconcile() {
+        when (AppIconOption.enabledCount(::stateOf)) {
+            1 -> Unit
+            0 -> {
+                LogManager.log(LogManager.Category.GENERAL, "No app icon enabled; enabling Classic")
+                runCatching { setState(AppIconOption.CLASSIC, PackageManager.COMPONENT_ENABLED_STATE_ENABLED) }
+                _current.value = read()
+            }
+            else -> schedule(read())
+        }
     }
 
     fun select(option: AppIconOption) {
-        if (option == _current.value) return
+        if (option == _current.value && !pending) return
+        schedule(option)
+    }
+
+    private fun schedule(option: AppIconOption) {
         _current.value = option
         pending = true
         if (!observing) {
             observing = true
             ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
                 override fun onStop(owner: LifecycleOwner) {
-                    if (pending) apply(_current.value)
+                    // Left for a later background while an alarm is up, so its Snoozer stays over the lock screen.
+                    if (pending && Observable.currentAlarm.value == null) apply(_current.value)
                 }
             })
         }
     }
 
+    private fun setState(option: AppIconOption, state: Int) =
+        context.packageManager.setComponentEnabledSetting(ComponentName(context, option.aliasClassName), state, PackageManager.DONT_KILL_APP)
+
     private fun apply(option: AppIconOption) {
         pending = false
         val pm = context.packageManager
         try {
-            pm.setComponentEnabledSetting(
-                ComponentName(context, option.aliasClassName),
-                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-                PackageManager.DONT_KILL_APP,
-            )
-            for (other in AppIconOption.entries) {
-                if (other == option) continue
-                pm.setComponentEnabledSetting(
-                    ComponentName(context, other.aliasClassName),
-                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                    PackageManager.DONT_KILL_APP,
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.setComponentEnabledSettings(
+                    AppIconOption.entries.map {
+                        PackageManager.ComponentEnabledSetting(
+                            ComponentName(context, it.aliasClassName),
+                            if (it == option) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                            PackageManager.DONT_KILL_APP,
+                        )
+                    },
                 )
+            } else {
+                // The chosen alias is enabled first, so there is always a launcher entry.
+                setState(option, PackageManager.COMPONENT_ENABLED_STATE_ENABLED)
+                for (other in AppIconOption.entries) {
+                    if (other != option) setState(other, PackageManager.COMPONENT_ENABLED_STATE_DISABLED)
+                }
             }
         } catch (e: Exception) {
             LogManager.log(LogManager.Category.GENERAL, "Failed to change app icon: ${e.message}")
@@ -145,7 +180,7 @@ fun AppIconImage(option: AppIconOption, size: Dp, modifier: Modifier = Modifier)
     val colors = LocalAppColors.current
     val shape = RoundedCornerShape(size * 0.225f)
     Image(
-        painterResource(if (colors.isDark) option.previewDark else option.preview),
+        painterResource(option.preview),
         contentDescription = null,
         contentScale = ContentScale.Crop,
         modifier = modifier

@@ -10,7 +10,7 @@ import android.content.res.ColorStateList
 import android.os.SystemClock
 import android.view.View
 import android.widget.RemoteViews
-import com.loopandlearn.loopfollow.ui.MainActivity
+import com.loopandlearn.loopfollow.ui.LoopFollowActivity
 import com.loopandlearn.loopfollow.R
 import com.loopandlearn.loopfollow.helpers.nowSeconds
 import com.loopandlearn.loopfollow.liveactivity.GlucoseSnapshot
@@ -41,7 +41,7 @@ class GlucoseWidget : AppWidgetProvider() {
         private fun views(context: Context): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_glucose)
             val open = PendingIntent.getActivity(
-                context, 0, Intent(context, MainActivity::class.java),
+                context, 0, Intent(context, LoopFollowActivity::class.java),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
             views.setOnClickPendingIntent(R.id.widget_root, open)

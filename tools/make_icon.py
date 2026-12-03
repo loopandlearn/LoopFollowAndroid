@@ -7,7 +7,7 @@ Usage:
 
 The first form builds the Classic layers (ic_launcher_*). The second builds an alternate icon (ic_launcher_<name>_*),
 its background gradient sampled from the image's corners and its adaptive-icon XML. The third copies the settings
-page previews (AppIconPreview-<Name>.imageset) to drawable-nodpi/app_icon_preview_<name>[_dark].png.
+page previews (AppIconPreview-<Name>.imageset) to drawable-nodpi/app_icon_preview_<name>.png.
 Needs Pillow.
 """
 import sys, os, shutil
@@ -21,7 +21,6 @@ if sys.argv[1] == "--previews":
     for name in ALTERNATES:
         src = f"{assets}/AppIconPreview-{name}.imageset"
         shutil.copyfile(f"{src}/preview.png", f"{res}/drawable-nodpi/app_icon_preview_{name.lower()}.png")
-        shutil.copyfile(f"{src}/preview-dark.png", f"{res}/drawable-nodpi/app_icon_preview_{name.lower()}_dark.png")
     sys.exit()
 
 src_dir, res = sys.argv[1], sys.argv[2]
