@@ -20,6 +20,13 @@ object MealTime {
         val offset = today.timeInMillis - nowMillis
         if (offset > 12 * 3600 * 1000L) today.add(Calendar.DAY_OF_YEAR, -1)
         if (offset < -12 * 3600 * 1000L) today.add(Calendar.DAY_OF_YEAR, 1)
-        return today.timeInMillis
+        return firstOccurrence(today.timeInMillis, timeZone)
+    }
+
+    /** A wall time that occurs twice, in the hour repeated when daylight saving time ends, is its first occurrence. */
+    private fun firstOccurrence(millis: Long, timeZone: TimeZone): Long {
+        val earlier = millis - timeZone.dstSavings.coerceAtLeast(3600 * 1000)
+        val wall = { t: Long -> Calendar.getInstance(timeZone).apply { timeInMillis = t }.let { it.get(Calendar.HOUR_OF_DAY) to it.get(Calendar.MINUTE) } }
+        return if (timeZone.getOffset(earlier) != timeZone.getOffset(millis) && wall(earlier) == wall(millis)) earlier else millis
     }
 }

@@ -34,4 +34,12 @@ class MealTimeTest {
     @Test fun theSecondsComeFromNow() {
         assertEquals(date(22, 11, 0, 37), resolve(11, 0, date(22, 12, 0, 37)))
     }
+
+    @Test fun theRepeatedHourWhenDaylightSavingTimeEndsIsItsFirstOccurrence() {
+        val firstPass = Calendar.getInstance(zone).apply {
+            clear()
+            set(2026, Calendar.OCTOBER, 25, 0, 0, 0)
+        }.timeInMillis + (2 * 3600 + 10 * 60 + 20) * 1000L
+        assertEquals(firstPass, resolve(2, 10, firstPass))
+    }
 }

@@ -309,13 +309,10 @@ fun TrioMealScreen(onBack: () -> Unit) {
     val quickPicks = remember { QuickPickMeals.compute(Storage.maxCarbs.value, Storage.mealWithFatProtein.value) }
     val validation: (String) -> Unit = { alert = RemoteAlert("Validation Error", it) }
 
-    fun send() {
+    /** Sends the meal; [mealAt] is the adjusted meal time the confirmation showed, in milliseconds, or null for now. */
+    fun send(mealAt: Long?) {
         busy = true
-        val scheduled = if (scheduling) selectedTime?.let { (h, m) ->
-            com.loopandlearn.loopfollow.remote.MealTime.nearestDate(h, m) / 1000.0
-        } else {
-            null
-        }
+        val scheduled = mealAt?.let { it / 1000.0 }
         val b = if (withBolus) bolus else 0.0
         scope.launch {
             val error = uninterruptedSend {
@@ -405,18 +402,19 @@ fun TrioMealScreen(onBack: () -> Unit) {
                 if (carbs == 0.0 && protein == 0.0 && fat == 0.0) return@BottomActionButton
                 val b = if (withBolus) bolus else 0.0
                 if (b > Storage.maxBolus.value) return@BottomActionButton
-                var message = "Are you sure you want to send the meal data"
-                message += if (scheduling && selectedTime != null) {
-                    " for ${mealTimeText(context, selectedTime!!.first, selectedTime!!.second)}?"
+                val mealAt = if (scheduling) {
+                    selectedTime?.let { (h, m) -> com.loopandlearn.loopfollow.remote.MealTime.nearestDate(h, m) }
                 } else {
-                    " now?"
+                    null
                 }
+                var message = "Are you sure you want to send the meal data"
+                message += if (mealAt != null) " for ${mealTimeText(context, mealAt)}?" else " now?"
                 if (carbs > 0) message += "\nCarbs: ${cFormat(carbs, 0)} g"
                 if (protein > 0) message += "\nProtein: ${cFormat(protein, 0)} g"
                 if (fat > 0) message += "\nFat: ${cFormat(fat, 0)} g"
                 if (b > 0) message += "\nBolus: ${cFormat(b, 2)} U"
                 alert = RemoteAlert("Confirm Meal", message, confirmTitle = "Confirm", onConfirm = {
-                    if (b > 0) authenticateThen(activity, "Confirm your identity to send bolus.", { alert = it }) { send() } else send()
+                    if (b > 0) authenticateThen(activity, "Confirm your identity to send bolus.", { alert = it }) { send(mealAt) } else send(mealAt)
                 })
             }
         }
@@ -641,12 +639,10 @@ fun TrioTempTargetScreen(onBack: () -> Unit) {
     RemoteAlertDialog(alert) { alert = null }
 }
 
-/** The meal time a picked hour and minute stands for; a day other than today is named, as in "Yesterday, 11:50 PM". */
-private fun mealTimeText(context: android.content.Context, hour: Int, minute: Int): String {
-    val now = System.currentTimeMillis()
-    val meal = com.loopandlearn.loopfollow.remote.MealTime.nearestDate(hour, minute, now)
-    val time = com.loopandlearn.loopfollow.ui.alarms.formatTimeOfDay(context, com.loopandlearn.loopfollow.alarm.TimeOfDay(hour, minute))
-    if (android.text.format.DateUtils.isToday(meal)) return time
-    val day = if (meal > now) "Tomorrow" else "Yesterday"
+/** A meal time in milliseconds; a day other than today is named, as in "Yesterday, 11:50 PM". */
+private fun mealTimeText(context: android.content.Context, mealAt: Long): String {
+    val time = android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(mealAt))
+    if (android.text.format.DateUtils.isToday(mealAt)) return time
+    val day = if (mealAt > System.currentTimeMillis()) "Tomorrow" else "Yesterday"
     return "$day, $time"
 }
