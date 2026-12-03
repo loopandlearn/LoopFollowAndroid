@@ -1,6 +1,7 @@
 package com.loopandlearn.loopfollow.engine
 
 import com.loopandlearn.loopfollow.service.OngoingNotification
+import com.loopandlearn.loopfollow.watch.DeviceStatusSummary
 
 import com.loopandlearn.loopfollow.helpers.Globals
 import com.loopandlearn.loopfollow.helpers.InsulinFormatter
@@ -60,10 +61,16 @@ fun MainEngine.clearOpenAPSPredictionGraph() {
     updatePredictionGraph()
 }
 
+/** Loads the newest record with loop data, and the newest record of any kind when the last day has none. */
 fun MainEngine.webLoadNSDeviceStatus() {
     scope.launch {
         val records = try {
-            NightscoutUtils.executeRequest(EventType.DEVICE_STATUS, mapOf("count" to "1"))
+            val loopRecords = NightscoutUtils.executeRequest(EventType.DEVICE_STATUS, DeviceStatusSummary.loopRecordQuery(nowSeconds()))
+            if ((loopRecords as? kotlinx.serialization.json.JsonArray)?.isEmpty() == true) {
+                NightscoutUtils.executeRequest(EventType.DEVICE_STATUS, DeviceStatusSummary.LATEST_RECORD_QUERY)
+            } else {
+                loopRecords
+            }
         } catch (_: Exception) {
             handleDeviceStatusError()
             return@launch
