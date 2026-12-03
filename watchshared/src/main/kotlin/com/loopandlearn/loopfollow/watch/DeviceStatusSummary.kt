@@ -23,6 +23,23 @@ data class DeviceStatusSummary(
     companion object {
         private const val PREDICTION_POINTS = 36
 
+        /**
+         * The newest devicestatus record from the last day with `loop` or `openaps` data. Other uploaders, such as
+         * Nightscout Pro's LibreLinkUp connector, add records without loop data between the loop's own.
+         */
+        fun loopRecordQuery(nowSeconds: Double): Map<String, String> = mapOf(
+            "find[created_at][\$gte]" to ISO_MILLIS.format(Instant.ofEpochMilli(((nowSeconds - 24 * 60 * 60) * 1000).toLong())),
+            "find[\$or][0][loop][\$exists]" to "true",
+            "find[\$or][1][openaps][\$exists]" to "true",
+            "count" to "1",
+        )
+
+        /** The newest devicestatus record of any kind, for setups without loop records. */
+        val LATEST_RECORD_QUERY: Map<String, String> = mapOf("count" to "1")
+
+        /** ISO 8601 in UTC with milliseconds, as `2026-12-02T14:26:40.000Z`. */
+        private val ISO_MILLIS = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(java.time.ZoneOffset.UTC)
+
         /** Reads a devicestatus record the way the phone does: `loop` for Loop, `openaps` for Trio. */
         fun parse(status: JsonObject, showsCone: Boolean): DeviceStatusSummary {
             status.obj("loop")?.let { loop ->

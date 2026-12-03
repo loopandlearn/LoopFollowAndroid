@@ -55,7 +55,7 @@ object StandaloneFetcher {
         val entries = async {
             get(credentials, "/api/v1/entries.json", mapOf("find[date][\$gte]" to (since * 1000).toLong().toString(), "find[type][\$ne]" to "cal", "count" to "400"))
         }
-        val deviceStatus = async { get(credentials, "/api/v1/devicestatus.json", mapOf("count" to "1")) }
+        val deviceStatus = async { get(credentials, "/api/v1/devicestatus.json", DeviceStatusSummary.loopRecordQuery(now)) }
         val treatments = async { get(credentials, "/api/v1/treatments.json", mapOf("find[created_at][\$gte]" to iso(since), "count" to "500")) }
 
         // Nightscout dates are milliseconds; the rest of the app works in seconds, as on the phone.
@@ -66,6 +66,9 @@ object StandaloneFetcher {
             if (sgv <= 0) null else GlucoseValue(sgv, date / 1000, o.str("direction"))
         }.sortedBy { it.date }
         val status = runCatching { (json.parseToJsonElement(deviceStatus.await()) as? JsonArray)?.firstOrNull() as? JsonObject }.getOrNull()
+            ?: runCatching {
+                (json.parseToJsonElement(get(credentials, "/api/v1/devicestatus.json", DeviceStatusSummary.LATEST_RECORD_QUERY)) as? JsonArray)?.firstOrNull() as? JsonObject
+            }.getOrNull()
         val treatmentList = runCatching { (json.parseToJsonElement(treatments.await()) as? JsonArray)?.mapNotNull { it as? JsonObject } }.getOrNull() ?: emptyList()
         build(glucose, status?.let { DeviceStatusSummary.parse(it, showsCone = base?.cone?.isNotEmpty() == true) }, treatmentList, base, now)
     }
