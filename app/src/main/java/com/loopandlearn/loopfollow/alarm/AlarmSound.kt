@@ -148,14 +148,15 @@ object AlarmSound {
         if (!config.overrideSystemOutputVolume) return
         if (volumeBeforeOverride == null) volumeBeforeOverride = audioManager.getStreamVolume(AudioManager.STREAM_ALARM)
         val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_ALARM)
-        VolumeButtonSnooze.noteOwnVolumeChange()
-        audioManager.setStreamVolume(AudioManager.STREAM_ALARM, (config.forcedOutputVolume * max).roundToInt().coerceIn(1, max), 0)
+        val volume = (config.forcedOutputVolume * max).roundToInt().coerceIn(1, max)
+        VolumeButtonSnooze.noteOwnVolumeChange(volume)
+        audioManager.setStreamVolume(AudioManager.STREAM_ALARM, volume, 0)
     }
 
     private fun restoreSystemOutputVolume() {
         if (!Storage.alarmConfiguration.value.overrideSystemOutputVolume) return
         volumeBeforeOverride?.let {
-            VolumeButtonSnooze.noteOwnVolumeChange()
+            VolumeButtonSnooze.noteOwnVolumeChange(it)
             audioManager.setStreamVolume(AudioManager.STREAM_ALARM, it, 0)
         }
         volumeBeforeOverride = null

@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.media.AudioManager
 import android.os.SystemClock
 import com.loopandlearn.loopfollow.LoopFollowApplication
 import com.loopandlearn.loopfollow.helpers.LogManager
@@ -24,17 +25,20 @@ object VolumeButtonSnooze {
     private const val COOLDOWN_MS = 500L
     private const val OWN_CHANGE_GRACE_MS = 1000L
     private const val VOLUME_CHANGED_ACTION = "android.media.VOLUME_CHANGED_ACTION"
+    private const val EXTRA_VOLUME_STREAM_TYPE = "android.media.EXTRA_VOLUME_STREAM_TYPE"
+    private const val EXTRA_VOLUME_STREAM_VALUE = "android.media.EXTRA_VOLUME_STREAM_VALUE"
 
     private var alarmStartedAt: Long? = null
     private var lastSnoozeAt = 0L
     private var ownVolumeChangeAt = 0L
+    private var ownVolumeChangeValue = -1
     private var registered = false
 
     private val context: Context get() = LoopFollowApplication.instance
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (SystemClock.elapsedRealtime() - ownVolumeChangeAt < OWN_CHANGE_GRACE_MS) return
+            if (isOwnVolumeChange(intent)) return
             onPress()
         }
     }
@@ -45,9 +49,22 @@ object VolumeButtonSnooze {
         }.launchIn(MainScope())
     }
 
-    /** Marks a volume change LoopFollow makes itself, so it is not taken for a button press. */
-    fun noteOwnVolumeChange() {
+    /** Marks LoopFollow setting the alarm stream to [value] itself, so that change is not taken for a button press. */
+    fun noteOwnVolumeChange(value: Int) {
         ownVolumeChangeAt = SystemClock.elapsedRealtime()
+        ownVolumeChangeValue = value
+    }
+
+    /**
+     * A change within the grace period after LoopFollow set the alarm stream is its own unless the broadcast names
+     * another stream or another value; a broadcast without them counts as LoopFollow's own.
+     */
+    private fun isOwnVolumeChange(intent: Intent): Boolean {
+        if (SystemClock.elapsedRealtime() - ownVolumeChangeAt >= OWN_CHANGE_GRACE_MS) return false
+        val stream = intent.getIntExtra(EXTRA_VOLUME_STREAM_TYPE, -1)
+        val value = intent.getIntExtra(EXTRA_VOLUME_STREAM_VALUE, -1)
+        if (stream == -1 || value == -1) return true
+        return stream == AudioManager.STREAM_ALARM && value == ownVolumeChangeValue
     }
 
     /** Handles a volume key press from the foreground activity; true when it snoozed the alarm. */
