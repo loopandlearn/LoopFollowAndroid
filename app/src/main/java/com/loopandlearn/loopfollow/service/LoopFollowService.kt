@@ -33,7 +33,7 @@ import com.loopandlearn.loopfollow.widget.GlucoseWidget
 import com.loopandlearn.loopfollow.storage.BackgroundRefreshType
 import com.loopandlearn.loopfollow.storage.Observable
 import com.loopandlearn.loopfollow.storage.Storage
-import com.loopandlearn.loopfollow.ui.MainActivity
+import com.loopandlearn.loopfollow.ui.LoopFollowActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
@@ -133,7 +133,7 @@ class LoopFollowService : Service() {
         /** The ongoing notification: the Live Activity card, or a minimal notification while it is off. */
         fun buildOngoing(context: Context): Notification {
             val open = PendingIntent.getActivity(
-                context, 0, Intent(context, MainActivity::class.java),
+                context, 0, Intent(context, LoopFollowActivity::class.java),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
             val builder = NotificationCompat.Builder(context, if (Storage.laEnabled.value && LiveUpdate.active) CHANNEL_LIVE_UPDATE else CHANNEL_ONGOING)

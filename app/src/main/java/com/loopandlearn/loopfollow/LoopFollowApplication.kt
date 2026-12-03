@@ -14,6 +14,7 @@ class LoopFollowApplication : Application() {
         LogManager.cleanupOldLogs()
         TelemetryClient.start()
         com.loopandlearn.loopfollow.alarm.VolumeButtonSnooze.start()
+        com.loopandlearn.loopfollow.ui.settings.AppIconManager.reconcile()
     }
 
     companion object {

@@ -13,7 +13,7 @@ import androidx.core.content.ContextCompat
 import com.loopandlearn.loopfollow.LoopFollowApplication
 import com.loopandlearn.loopfollow.R
 import com.loopandlearn.loopfollow.storage.Observable
-import com.loopandlearn.loopfollow.ui.MainActivity
+import com.loopandlearn.loopfollow.ui.LoopFollowActivity
 
 /** Alarm notifications, with a Snooze/Acknowledge action, and informational notifications. */
 object AlarmNotifier {
@@ -48,7 +48,7 @@ object AlarmNotifier {
         if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val subtitle = "${Observable.bgText.value} ${Observable.directionText.value} ${Observable.deltaText.value}"
         val open = PendingIntent.getActivity(
-            context, 0, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            context, 0, Intent(context, LoopFollowActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val builder = NotificationCompat.Builder(context, if (urgent) CHANNEL_ALARMS else CHANNEL_INFO)

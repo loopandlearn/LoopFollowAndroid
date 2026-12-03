@@ -116,6 +116,8 @@ fun GeneralSettingsScreen(nav: NavStack, onBack: () -> Unit) {
             formSection(header = "Display") {
                 MenuPickerRow("Appearance", Storage.appearanceMode.state(), AppearanceMode.entries, { it.displayName }) { Storage.appearanceMode.value = it }
                 FormDivider()
+                NavigationRow("App Icon") { nav.push(Route.AppIconSettings) }
+                FormDivider()
                 StoredToggle("Display Small Graph", Storage.showSmallGraph)
                 FormDivider()
                 StoredToggle("Color BG Text", Storage.colorBGText)
