@@ -124,6 +124,12 @@ fun MainEngine.updateDeviceStatusDisplay(jsonDeviceStatus: List<JsonObject>) {
 
     Observable.previousAlertLastLoopTime.value = Observable.alertLastLoopTime.value
 
+    val loopTime = LastLoopTime.resolve(lastDeviceStatus)
+    if (loopTime != null && loopTime > (Observable.alertLastLoopTime.value ?: 0.0)) {
+        Observable.alertLastLoopTime.value = loopTime
+        Storage.lastLoopTime.value = loopTime
+    }
+
     val lastPumpRecord = lastDeviceStatus.obj("pump")
     if (lastPumpRecord != null) {
         val bolusIncrement = lastPumpRecord.double("bolusIncrement")
@@ -139,12 +145,6 @@ fun MainEngine.updateDeviceStatusDisplay(jsonDeviceStatus: List<JsonObject>) {
 
         val lastPumpTime = lastPumpRecord.string("clock")?.let { NightscoutUtils.parseISO(it) }
         if (lastPumpTime != null) {
-            val storedTime = Observable.alertLastLoopTime.value ?: 0.0
-            if (lastPumpTime > storedTime) {
-                Observable.alertLastLoopTime.value = lastPumpTime
-                Storage.lastLoopTime.value = lastPumpTime
-            }
-
             val reservoir = PumpReservoirResolver.resolve(
                 reservoir = lastPumpRecord.double("reservoir"),
                 pumpID = lastPumpRecord.string("pumpID"),
@@ -216,15 +216,6 @@ fun MainEngine.updateDeviceStatusDisplay(jsonDeviceStatus: List<JsonObject>) {
     // Loop
     val lastLoopRecord = lastDeviceStatus.obj("loop")
     if (lastLoopRecord != null) {
-        // Some pumps report no pump.clock; fall back to the loop cycle timestamp.
-        if (lastPumpRecord?.string("clock") == null) {
-            val loopTimestamp = lastLoopRecord.string("timestamp")?.let { NightscoutUtils.parseISO(it) }
-            if (loopTimestamp != null && loopTimestamp > (Observable.alertLastLoopTime.value ?: 0.0)) {
-                Observable.alertLastLoopTime.value = loopTimestamp
-                Storage.lastLoopTime.value = loopTimestamp
-            }
-        }
-
         deviceStatusLoop(lastLoopRecord)
 
         var oText = ""
