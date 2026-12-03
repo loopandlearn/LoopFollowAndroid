@@ -23,7 +23,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -173,9 +172,9 @@ fun SnoozeUntilTimeScreen(state: WatchState, navigator: WatchNavigator) {
     val context = LocalContext.current
     val now by rememberNow(15_000)
     // The quarter hour the choices count from: now, rounded up.
-    val base = rememberSaveable { SnoozeFormat.roundedUpToQuarter(nowSeconds()) }
+    val base = remember { SnoozeFormat.roundedUpToQuarter(nowSeconds()) }
     // Minutes after base, in steps of 15: a running snooze's end, or an hour from now.
-    var minutes by rememberSaveable {
+    var minutes by remember {
         val start = state.snoozeAllUntil?.takeIf { it > nowSeconds() }?.let { (it - base) / 60 } ?: 60.0
         mutableStateOf(((start / 15).roundToInt() * 15.0).coerceIn(SnoozeFormat.MINIMUM_MINUTES, SnoozeFormat.MAXIMUM_MINUTES))
     }
