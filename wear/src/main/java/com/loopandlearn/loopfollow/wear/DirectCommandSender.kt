@@ -107,7 +107,7 @@ object DirectCommandSender {
                 type = TRCCommandType.CANCEL_TEMP_TARGET
                 TrioCommandsCore.payload(remote.user, type, nowSeconds())
             }
-            WatchCommand.Action.SnoozeAlarm -> return "Snoozing needs the phone."
+            WatchCommand.Action.SnoozeAlarm, is WatchCommand.Action.SnoozeAll -> return "Snoozing needs the phone."
         }
         val encrypted = runCatching { SecureMessenger(remote.sharedSecret).encrypt(payload.toString()) }
             .getOrElse { return "Failed to encode or encrypt push message: ${it.message}" }

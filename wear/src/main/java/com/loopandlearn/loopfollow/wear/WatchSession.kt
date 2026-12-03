@@ -237,7 +237,7 @@ object WatchSession {
         } else {
             { s -> s.carbs.any { kotlin.math.abs(it.t - action.consumedAt) < 5 * 60 && kotlin.math.abs(it.v - action.carbs) < 0.5 } }
         }
-        WatchCommand.Action.SnoozeAlarm -> null
+        WatchCommand.Action.SnoozeAlarm, is WatchCommand.Action.SnoozeAll -> null
     }
 
     fun applyFromPhone(bytes: ByteArray) {

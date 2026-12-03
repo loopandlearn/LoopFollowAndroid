@@ -1,7 +1,9 @@
 package com.loopandlearn.loopfollow.watch
 
 import com.loopandlearn.loopfollow.alarm.AlarmManager
+import com.loopandlearn.loopfollow.alarm.AlarmSound
 import com.loopandlearn.loopfollow.engine.ProfileManager
+import com.loopandlearn.loopfollow.helpers.DateTimeUtils
 import com.loopandlearn.loopfollow.helpers.LogManager
 import com.loopandlearn.loopfollow.helpers.nowSeconds
 import com.loopandlearn.loopfollow.remote.BolusSteps
@@ -56,6 +58,22 @@ object WatchCommandHandler {
             if (Observable.currentAlarm.value == null) return finish(false, "No alarm is active.")
             AlarmManager.performSnooze()
             return finish(true, "Alarm snoozed.")
+        }
+
+        // Snoozing ahead needs no remote control: it changes LoopFollow's own alarms, like the
+        // Snoozer's "Snooze all".
+        (command.action as? WatchCommand.Action.SnoozeAll)?.let { action ->
+            val until = action.until
+            if (until != null) {
+                val now = nowSeconds()
+                if (until <= now || until > now + 24 * 3600) return finish(false, "Choose a snooze of up to 24 hours.")
+                // As on the phone: an alarm sounding now is snoozed as well.
+                if (Observable.currentAlarm.value != null || AlarmSound.isPlaying) AlarmManager.performSnooze()
+                Storage.alarmConfiguration.value = Storage.alarmConfiguration.value.copy(snoozeUntil = until)
+                return finish(true, "All alarms snoozed until ${DateTimeUtils.shortTime(until)}.")
+            }
+            Storage.alarmConfiguration.value = Storage.alarmConfiguration.value.copy(snoozeUntil = null)
+            return finish(true, "Snooze ended. Alarms are active.")
         }
 
         if (!Storage.watchRemoteCommands.value) return finish(false, "Commands from the watch are turned off in LoopFollow's Remote settings.")
@@ -170,6 +188,6 @@ object WatchCommandHandler {
             if (preset == null) "The temp target preset was not found." else TrioRemote.tempTarget(preset.targetValue, preset.durationValue)
         }
         WatchCommand.Action.CancelTempTarget -> TrioRemote.cancelTempTarget()
-        WatchCommand.Action.SnoozeAlarm -> "Unknown request."
+        WatchCommand.Action.SnoozeAlarm, is WatchCommand.Action.SnoozeAll -> "Unknown request."
     }
 }

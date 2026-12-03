@@ -13,15 +13,21 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.loopandlearn.loopfollow.wear.nowSeconds
 import kotlinx.coroutines.delay
 import java.text.DateFormat
 import java.util.Date
 
-/** The current time, updated every [periodMillis]. */
+/** The current time, updated every [periodMillis] and whenever the screen resumes. */
 @Composable
 fun rememberNow(periodMillis: Long): State<Double> {
     val now = remember { mutableDoubleStateOf(nowSeconds()) }
+    // delay() counts uptime, which stops while the watch sleeps.
+    LifecycleResumeEffect(Unit) {
+        now.doubleValue = nowSeconds()
+        onPauseOrDispose { }
+    }
     LaunchedEffect(periodMillis) {
         while (true) {
             now.doubleValue = nowSeconds()
