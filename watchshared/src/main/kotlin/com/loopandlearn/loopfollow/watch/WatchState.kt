@@ -41,6 +41,8 @@ data class WatchState(
     val device: String = "",
     /** The alarm currently sounding on the phone. */
     val alarm: WatchAlarm? = null,
+    /** While all alarms are snoozed on the phone (its "Snooze all"): until when. */
+    val snoozeAllUntil: Double? = null,
     /** Present when remote commands from the watch are enabled on the phone. */
     val remote: WatchRemoteConfig? = null,
 ) {

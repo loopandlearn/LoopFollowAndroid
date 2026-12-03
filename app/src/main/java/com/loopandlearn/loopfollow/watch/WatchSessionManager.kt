@@ -117,6 +117,8 @@ object WatchSessionManager {
             MainEngine.infoManager.tableData,
             StatsDisplayModel.flow,
             Observable.currentAlarm.flow,
+            // "Snooze all" set or ended on the phone shows on the watch's snooze page at once.
+            Storage.alarmConfiguration.flow,
             Storage.watchRemoteCommands.flow,
             Storage.remoteType.flow,
             Storage.colorBGText.flow,

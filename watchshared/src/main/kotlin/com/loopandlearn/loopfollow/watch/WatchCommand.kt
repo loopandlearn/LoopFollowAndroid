@@ -39,6 +39,10 @@ data class WatchCommand(
         @Serializable @SerialName("snoozeAlarm")
         data object SnoozeAlarm : Action()
 
+        /** Snoozes all alarms until [until] (Unix epoch seconds), as the phone's "Snooze all" does; null ends the snooze. */
+        @Serializable @SerialName("snoozeAll")
+        data class SnoozeAll(val until: Double?) : Action()
+
         /** Short name for logs. */
         val name: String
             get() = when (this) {
@@ -49,6 +53,7 @@ data class WatchCommand(
                 is StartTempTarget -> "startTempTarget"
                 CancelTempTarget -> "cancelTempTarget"
                 SnoozeAlarm -> "snoozeAlarm"
+                is SnoozeAll -> "snoozeAll"
             }
 
         /** Whether the command can deliver insulin. */

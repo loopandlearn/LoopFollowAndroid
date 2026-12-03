@@ -61,6 +61,7 @@ object WatchStateBuilder {
             stats = stats(),
             device = Storage.device.value,
             alarm = currentAlarm(),
+            snoozeAllUntil = Storage.alarmConfiguration.value.snoozeUntil?.takeIf { it > now },
             remote = WatchRemoteConfigBuilder.build(),
         )
     }

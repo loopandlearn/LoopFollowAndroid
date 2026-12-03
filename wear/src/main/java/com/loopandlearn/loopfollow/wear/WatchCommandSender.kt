@@ -51,7 +51,7 @@ object WatchCommandSender {
                 WatchSession.RequestResult.NotDelivered -> Unit
             }
         }
-        if (action == WatchCommand.Action.SnoozeAlarm) {
+        if (action == WatchCommand.Action.SnoozeAlarm || action is WatchCommand.Action.SnoozeAll) {
             return WatchCommandReply(false, "Snoozing needs the phone, which is not reachable right now.")
         }
         val credentials = WatchCredentialsStore.current

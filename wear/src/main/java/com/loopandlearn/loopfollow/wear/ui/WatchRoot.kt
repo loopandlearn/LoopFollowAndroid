@@ -44,6 +44,8 @@ object WatchRoute {
     const val OVERRIDES = "overrides"
     const val TEMP_TARGETS = "tempTargets"
     const val CONFIRM = "confirm"
+    const val SNOOZE = "snooze"
+    const val SNOOZE_UNTIL = "snoozeUntil"
 }
 
 @Composable
@@ -66,6 +68,8 @@ fun WatchRoot() {
             composable(WatchRoute.BOLUS_PRESETS) { WithState { s -> RemoteGate(s) { BolusPresetsScreen(it, navigator) } } }
             composable(WatchRoute.OVERRIDES) { WithState { s -> RemoteGate(s) { PresetListScreen(PresetKind.OVERRIDE, s, it.overridePresets, navigator) } } }
             composable(WatchRoute.TEMP_TARGETS) { WithState { s -> RemoteGate(s) { PresetListScreen(PresetKind.TEMP_TARGET, s, it.tempTargetPresets, navigator) } } }
+            composable(WatchRoute.SNOOZE) { WithState { SnoozeOptionsScreen(it, navigator) } }
+            composable(WatchRoute.SNOOZE_UNTIL) { WithState { SnoozeUntilTimeScreen(it, navigator) } }
             composable(WatchRoute.CONFIRM) { navigator.pendingRequest?.let { CommandConfirmScreen(it, navigator) } }
         }
     }
@@ -89,12 +93,13 @@ private fun RemoteGate(state: WatchState, content: @Composable (com.loopandlearn
     }
 }
 
-/** The watch pages, paged vertically like the phone's own order: BG, chart, statistics, info. */
+/** The watch pages, paged vertically like the phone's own order: BG, chart, snooze, statistics, info. */
 @Composable
 private fun HomePager(state: WatchState, navigator: WatchNavigator) {
     val pages = buildList {
         add("glucose")
         add("chart")
+        add("snooze")
         if (state.stats != null) add("stats")
         add("info")
     }
@@ -106,6 +111,7 @@ private fun HomePager(state: WatchState, navigator: WatchNavigator) {
                 when (pages[page]) {
                     "glucose" -> GlucosePage(state, navigator)
                     "chart" -> ChartPage(state, navigator)
+                    "snooze" -> SnoozePage(state, navigator)
                     "stats" -> state.stats?.let { StatsPage(state, it) }
                     "info" -> InfoPage(state)
                 }

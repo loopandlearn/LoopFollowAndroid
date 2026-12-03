@@ -104,6 +104,7 @@ class WatchTests {
         stats = WatchStats("2%", "80%", "18%", "8,1", "GMI:", "6,6", "Std Dev:", "2,3", 2.0, 80.0, 18.0),
         device = "Trio",
         alarm = alarm,
+        snoozeAllUntil = now + 1800,
         remote = WatchRemoteConfig(
             WatchRemoteConfig.Kind.TRIO, 5.0, 0.05, 80.0, 30.0, 30.0, mealWithBolus = true, mealWithFatProtein = false,
             recommendedBolus = 0.4, recommendedBolusAt = now,
@@ -116,6 +117,13 @@ class WatchTests {
     fun stateRoundTrips() {
         val original = state(WatchAlarm("A1", "Low"))
         assertEquals(original, WatchState.decode(original.encoded()))
+    }
+
+    @Test
+    fun stateWithoutSnoozeAllDecodesAsNotSnoozed() {
+        val json = state().copy(snoozeAllUntil = null).encoded().decodeToString()
+        assertTrue(!json.contains("snoozeAllUntil"))
+        assertNull(WatchState.decode(json.encodeToByteArray())?.snoozeAllUntil)
     }
 
     @Test
@@ -133,6 +141,7 @@ class WatchTests {
             WatchCommand.Action.Bolus(1.25), WatchCommand.Action.Meal(30.0, 10.0, 5.0, 2.0, now),
             WatchCommand.Action.StartOverride("Exercise"), WatchCommand.Action.CancelOverride,
             WatchCommand.Action.StartTempTarget("id"), WatchCommand.Action.CancelTempTarget, WatchCommand.Action.SnoozeAlarm,
+            WatchCommand.Action.SnoozeAll(now), WatchCommand.Action.SnoozeAll(null),
         )
         for (action in actions) {
             val command = WatchCommand(action = action)
