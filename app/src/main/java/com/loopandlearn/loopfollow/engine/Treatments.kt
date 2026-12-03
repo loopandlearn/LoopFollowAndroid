@@ -17,6 +17,7 @@ import com.loopandlearn.loopfollow.nightscout.double
 import com.loopandlearn.loopfollow.nightscout.int
 import com.loopandlearn.loopfollow.nightscout.objectList
 import com.loopandlearn.loopfollow.nightscout.string
+import com.loopandlearn.loopfollow.remote.RemoteCommandScreenOrigin
 import com.loopandlearn.loopfollow.storage.GlucoseConversion
 import com.loopandlearn.loopfollow.storage.Observable
 import com.loopandlearn.loopfollow.storage.Storage
@@ -64,6 +65,53 @@ fun deduplicatedTreatmentEntries(entries: List<JsonObject>): List<JsonObject> {
     }
 }
 
+/**
+ * The greatest 24-hex-digit `_id` among the entries. Nightscout `_id`s are Mongo ObjectIds, which sort by server
+ * insert time (first 8 hex digits, seconds); ids dated more than 5 minutes after [now] (epoch seconds) are skipped.
+ */
+fun knownThroughID(entries: List<JsonObject>, now: Double = nowSeconds()): String? {
+    val latest = now + 5 * 60
+    return entries
+        .mapNotNull { (it["_id"] as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
+        .filter { id -> id.length == 24 && id.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' } }
+        .filter { it.substring(0, 8).toLong(16) <= latest }
+        .map { it.lowercase() }
+        .maxOrNull()
+}
+
+/** The Nightscout site a treatments download reads from; the marker is cleared when it changes. */
+// ANDROID-DEVIATION: no hub URL, hub mode or device key; the Android app has no LoopFollow Hub.
+class TreatmentsSite(val url: String, val token: String) {
+    override fun equals(other: Any?) = other is TreatmentsSite && other.url == url && other.token == token
+    override fun hashCode() = 31 * url.hashCode() + token.hashCode()
+    override fun toString() = "TreatmentsSite($url)"
+
+    companion object {
+        fun current() = TreatmentsSite(Storage.url.value, Storage.token.value)
+    }
+}
+
+/**
+ * Stores the marker of a download that started at [site], provided the site is still [current] and treatments are
+ * still downloaded.
+ */
+fun storeKnownThroughID(
+    entries: List<JsonObject>,
+    site: TreatmentsSite,
+    current: TreatmentsSite = TreatmentsSite.current(),
+    downloadsTreatments: Boolean = Storage.downloadTreatments.value,
+    now: Double = nowSeconds(),
+    log: (String) -> Unit = { LogManager.log(LogManager.Category.NIGHTSCOUT, it) },
+) {
+    if (site != current || !downloadsTreatments) {
+        log("Treatments marker skipped: the site or the treatment download changed during the download")
+        return
+    }
+    val marker = knownThroughID(entries, now)
+    Observable.treatmentsKnownThroughID.value = marker
+    RemoteCommandScreenOrigin.markerArrived(marker, current)
+}
+
 /** Downloads basal, bolus, carbs, BG checks, notes, overrides and temp targets. */
 fun MainEngine.webLoadNSTreatments() {
     if (!Storage.downloadTreatments.value) return
@@ -73,6 +121,7 @@ fun MainEngine.webLoadNSTreatments() {
         "find[created_at][\$lte]" to DateTimeUtils.dateTimeString(addingHours = 6),
         "count" to "${maxOf(Storage.downloadDays.value * 100, 5000)}",
     )
+    val site = TreatmentsSite.current()
     scope.launch {
         val data = try {
             NightscoutUtils.executeRequest(EventType.TREATMENTS, parameters)
@@ -84,12 +133,13 @@ fun MainEngine.webLoadNSTreatments() {
             LogManager.log(LogManager.Category.NIGHTSCOUT, "WebLoadNSTreatments, Unexpected data structure")
             return@launch
         }
-        updateTreatments(data.objectList())
+        updateTreatments(data.objectList(), site)
     }
 }
 
 /** Splits treatments by type and processes each kind. */
-fun MainEngine.updateTreatments(entries: List<JsonObject>) {
+fun MainEngine.updateTreatments(entries: List<JsonObject>, site: TreatmentsSite) {
+    storeKnownThroughID(entries, site)
     val unique = deduplicatedTreatmentEntries(entries)
 
     val tempBasal = mutableListOf<JsonObject>()

@@ -5,10 +5,8 @@ import com.loopandlearn.loopfollow.helpers.nowSeconds
 import com.loopandlearn.loopfollow.remotecore.TrioCommandsCore
 import com.loopandlearn.loopfollow.storage.Storage
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import java.math.BigDecimal
 import java.util.UUID
 
 typealias TRCCommandType = com.loopandlearn.loopfollow.remotecore.TRCCommandType
@@ -25,9 +23,9 @@ object TrioRemote {
 
     suspend fun cancelOverride() = send(TRCCommandType.CANCEL_OVERRIDE, payload(TRCCommandType.CANCEL_OVERRIDE), RemoteCommandRefresh.Change.Override)
 
-    suspend fun bolus(units: Double) = send(
+    suspend fun bolus(units: Double, origin: RemoteCommandOrigin) = send(
         TRCCommandType.BOLUS,
-        payload(TRCCommandType.BOLUS) { put("bolus_amount", JsonPrimitive(BigDecimal.valueOf(units))) },
+        TrioCommandsCore.bolusPayload(Storage.user.value, units, origin.knownThroughID(), nowSeconds()),
         RemoteCommandRefresh.Change.Bolus(units),
     )
 
@@ -44,20 +42,23 @@ object TrioRemote {
     suspend fun cancelTempTarget() = send(TRCCommandType.CANCEL_TEMP_TARGET, payload(TRCCommandType.CANCEL_TEMP_TARGET), RemoteCommandRefresh.Change.TempTarget)
 
     /** Grams of zero are left out; at least one nutrient must be above zero. */
-    suspend fun meal(carbs: Double, protein: Double, fat: Double, bolusUnits: Double, scheduledTime: Double?): String? {
+    suspend fun meal(carbs: Double, protein: Double, fat: Double, bolusUnits: Double, scheduledTime: Double?, origin: RemoteCommandOrigin): String? {
         val c = carbs.takeIf { it > 0 }?.toInt()
         val p = protein.takeIf { it > 0 }?.toInt()
         val f = fat.takeIf { it > 0 }?.toInt()
         if (c == null && p == null && f == null) return "No nutrient data provided. At least one of carbs, fat, or protein must be greater than 0."
         return send(
             TRCCommandType.MEAL,
-            payload(TRCCommandType.MEAL) {
-                if (bolusUnits > 0) put("bolus_amount", JsonPrimitive(BigDecimal.valueOf(bolusUnits)))
-                c?.let { put("carbs", it) }
-                p?.let { put("protein", it) }
-                f?.let { put("fat", it) }
-                scheduledTime?.let { put("scheduled_time", it) }
-            },
+            TrioCommandsCore.mealPayload(
+                user = Storage.user.value,
+                bolusAmount = bolusUnits.takeIf { it > 0 },
+                carbs = c,
+                protein = p,
+                fat = f,
+                scheduledTime = scheduledTime,
+                knownThroughID = origin.knownThroughID(),
+                now = nowSeconds(),
+            ),
             RemoteCommandRefresh.Change.Meal((c ?: 0).toDouble(), bolusUnits),
         )
     }

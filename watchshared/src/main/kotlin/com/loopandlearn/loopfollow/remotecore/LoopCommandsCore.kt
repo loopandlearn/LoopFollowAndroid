@@ -33,34 +33,42 @@ private fun nowSeconds() = System.currentTimeMillis() / 1000.0
 // ANDROID-DEVIATION: No payload carries encrypted_return_notification or return_notification; Android cannot receive
 // APNs, and Loop applies every command without it. Results arrive through the Nightscout refresh.
 object LoopCommandsCore {
-    fun commandHeader(otp: String, alert: String, now: Double): MutableMap<String, JsonElement> = linkedMapOf(
+    /** How long Loop may accept a bolus or carb command after it is sent, in seconds. */
+    const val TREATMENT_COMMAND_LIFETIME = 12 * 60.0
+
+    /** Fields every Loop remote command carries; [lifetime] in seconds. */
+    fun commandHeader(otp: String, alert: String, now: Double, lifetime: Double = 5 * 60.0): MutableMap<String, JsonElement> = linkedMapOf(
         "otp" to JsonPrimitive(otp),
         "remote-address" to JsonPrimitive("LoopFollow"),
         "notes" to JsonPrimitive("Sent via LoopFollow APNS"),
         "entered-by" to JsonPrimitive("LoopFollow"),
         "sent-at" to JsonPrimitive(formatDateForAPNS(now)),
-        "expiration" to JsonPrimitive(formatDateForAPNS(now + 5 * 60)),
+        "expiration" to JsonPrimitive(formatDateForAPNS(now + lifetime)),
         "alert" to JsonPrimitive(alert),
     )
 
-    fun carbsCommandPayload(payload: LoopAPNSPayload, now: Double = nowSeconds()): MutableMap<String, JsonElement> {
+    /** [knownThroughID] is the newest Nightscout treatment `_id` the sender had seen; Loop rejects the command when newer insulin or carbs exist. */
+    fun carbsCommandPayload(payload: LoopAPNSPayload, knownThroughID: String? = null, now: Double = nowSeconds()): MutableMap<String, JsonElement> {
         val carbsAmount = payload.carbsAmount ?: 0.0
         val absorptionTime = payload.absorptionTime ?: 3.0
         val fields = commandHeader(
             payload.otp,
             "Remote Carbs Entry: ${f1(carbsAmount)} grams\nAbsorption Time: ${f1(absorptionTime)} hours",
             now,
+            TREATMENT_COMMAND_LIFETIME,
         )
         fields["carbs-entry"] = number(carbsAmount)
         fields["absorption-time"] = number(absorptionTime)
         fields["start-time"] = JsonPrimitive(formatDateForAPNS(payload.consumedDate ?: now))
+        knownThroughID?.let { fields["known-through-id"] = JsonPrimitive(it) }
         return fields
     }
 
-    fun bolusCommandPayload(payload: LoopAPNSPayload, now: Double = nowSeconds()): MutableMap<String, JsonElement> {
+    fun bolusCommandPayload(payload: LoopAPNSPayload, knownThroughID: String? = null, now: Double = nowSeconds()): MutableMap<String, JsonElement> {
         val bolusAmount = payload.bolusAmount ?: 0.0
-        val fields = commandHeader(payload.otp, "Remote Bolus Entry: ${f2(bolusAmount)} U", now)
+        val fields = commandHeader(payload.otp, "Remote Bolus Entry: ${f2(bolusAmount)} U", now, TREATMENT_COMMAND_LIFETIME)
         fields["bolus-entry"] = number(bolusAmount)
+        knownThroughID?.let { fields["known-through-id"] = JsonPrimitive(it) }
         return fields
     }
 

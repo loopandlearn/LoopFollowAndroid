@@ -61,6 +61,7 @@ import com.loopandlearn.loopfollow.remote.QuickPickBoluses
 import com.loopandlearn.loopfollow.remote.QuickPickMeals
 import com.loopandlearn.loopfollow.remote.RecommendedBolus
 import com.loopandlearn.loopfollow.remote.RemoteCommandMessage
+import com.loopandlearn.loopfollow.remote.RemoteCommandScreenOrigin
 import com.loopandlearn.loopfollow.remote.TempTargetPresets
 import com.loopandlearn.loopfollow.remote.TrioRemote
 import com.loopandlearn.loopfollow.remote.profiles.ProfileRemote
@@ -122,8 +123,8 @@ private fun TrioRemoteControlScreen(nav: NavStack, onBack: (() -> Unit)?) {
     NavScreen("Trio Remote Control", onBack = onBack) {
         Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                CommandButton("Meal", Icons.Outlined.Restaurant, false, Modifier.weight(1f)) { nav.push(Route.TrioMeal) }
-                CommandButton("Bolus", Icons.Outlined.Vaccines, false, Modifier.weight(1f)) { nav.push(Route.TrioBolus) }
+                CommandButton("Meal", Icons.Outlined.Restaurant, false, Modifier.weight(1f)) { nav.push(Route.TrioMeal()) }
+                CommandButton("Bolus", Icons.Outlined.Vaccines, false, Modifier.weight(1f)) { nav.push(Route.TrioBolus()) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 CommandButton("Temp Target", Icons.Outlined.TrackChanges, tempTarget != null, Modifier.weight(1f)) { nav.push(Route.TrioTempTarget) }
@@ -176,7 +177,7 @@ fun authenticateThen(activity: FragmentActivity?, reason: String, showAlert: (Re
 }
 
 @Composable
-fun TrioBolusScreen(onBack: () -> Unit) {
+fun TrioBolusScreen(origin: RemoteCommandScreenOrigin, onBack: () -> Unit) {
     val colors = LocalAppColors.current
     val activity = LocalContext.current as? FragmentActivity
     val scope = rememberCoroutineScope()
@@ -204,7 +205,7 @@ fun TrioBolusScreen(onBack: () -> Unit) {
         busy = true
         scope.launch {
             val error = uninterruptedSend {
-                TrioRemote.bolus(units).also { if (it == null) QuickPickBoluses.record(units) }
+                TrioRemote.bolus(units, origin.origin).also { if (it == null) QuickPickBoluses.record(units) }
             }
             busy = false
             if (error == null) {
@@ -291,7 +292,7 @@ fun TrioBolusScreen(onBack: () -> Unit) {
 }
 
 @Composable
-fun TrioMealScreen(onBack: () -> Unit) {
+fun TrioMealScreen(origin: RemoteCommandScreenOrigin, onBack: () -> Unit) {
     val colors = LocalAppColors.current
     val context = LocalContext.current
     val activity = context as? FragmentActivity
@@ -316,7 +317,7 @@ fun TrioMealScreen(onBack: () -> Unit) {
         val b = if (withBolus) bolus else 0.0
         scope.launch {
             val error = uninterruptedSend {
-                TrioRemote.meal(carbs, protein, fat, b, scheduled).also {
+                TrioRemote.meal(carbs, protein, fat, b, scheduled, origin.origin).also {
                     if (it == null && carbs > 0) QuickPickMeals.record(carbs, fat, protein, b)
                 }
             }

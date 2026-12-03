@@ -14,10 +14,8 @@ import com.loopandlearn.loopfollow.watch.WatchCommandValidator
 import com.loopandlearn.loopfollow.watch.WatchCredentials
 import com.loopandlearn.loopfollow.watch.WatchRemoteConfig
 import com.loopandlearn.loopfollow.watch.limits
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
-import java.math.BigDecimal
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
 
@@ -74,17 +72,20 @@ object DirectCommandSender {
         val payload = when (action) {
             is WatchCommand.Action.Bolus -> {
                 type = TRCCommandType.BOLUS
-                TrioCommandsCore.payload(remote.user, type, nowSeconds()) { put("bolus_amount", JsonPrimitive(BigDecimal.valueOf(action.units))) }
+                TrioCommandsCore.bolusPayload(remote.user, action.units, knownThroughID = null, now = nowSeconds())
             }
             is WatchCommand.Action.Meal -> {
                 type = TRCCommandType.MEAL
-                TrioCommandsCore.payload(remote.user, type, nowSeconds()) {
-                    if (action.bolus > 0) put("bolus_amount", JsonPrimitive(BigDecimal.valueOf(action.bolus)))
-                    if (action.carbs > 0) put("carbs", action.carbs.toInt())
-                    if (action.protein > 0) put("protein", action.protein.toInt())
-                    if (action.fat > 0) put("fat", action.fat.toInt())
-                    WatchCommandValidator.trioScheduledTime(action.consumedAt)?.let { put("scheduled_time", usingCurrentSeconds(it)) }
-                }
+                TrioCommandsCore.mealPayload(
+                    user = remote.user,
+                    bolusAmount = action.bolus.takeIf { it > 0 },
+                    carbs = action.carbs.takeIf { it > 0 }?.toInt(),
+                    protein = action.protein.takeIf { it > 0 }?.toInt(),
+                    fat = action.fat.takeIf { it > 0 }?.toInt(),
+                    scheduledTime = WatchCommandValidator.trioScheduledTime(action.consumedAt)?.let { usingCurrentSeconds(it) },
+                    knownThroughID = null,
+                    now = nowSeconds(),
+                )
             }
             is WatchCommand.Action.StartOverride -> {
                 type = TRCCommandType.START_OVERRIDE

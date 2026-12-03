@@ -10,6 +10,7 @@ import com.loopandlearn.loopfollow.remote.BolusSteps
 import com.loopandlearn.loopfollow.remote.QuickPickBoluses
 import com.loopandlearn.loopfollow.remote.QuickPickMeals
 import com.loopandlearn.loopfollow.remote.RemoteCommandMessage
+import com.loopandlearn.loopfollow.remote.RemoteCommandOrigin
 import com.loopandlearn.loopfollow.remote.TempTargetPresets
 import com.loopandlearn.loopfollow.remote.TrioRemote
 import com.loopandlearn.loopfollow.remote.loop.LoopAPNSPayload
@@ -115,7 +116,7 @@ object WatchCommandHandler {
                 if (otp == null) {
                     otpError
                 } else {
-                    LoopAPNSService.sendBolusViaAPNS(LoopAPNSPayload(LoopAPNSPayload.Type.BOLUS, bolusAmount = action.units, otp = otp)).also {
+                    LoopAPNSService.sendBolusViaAPNS(LoopAPNSPayload(LoopAPNSPayload.Type.BOLUS, bolusAmount = action.units, otp = otp), RemoteCommandOrigin.Watch).also {
                         if (it == null) {
                             TOTPService.markTOTPAsUsed(Storage.loopAPNSQrCodeURL.value)
                             QuickPickBoluses.record(action.units)
@@ -139,7 +140,7 @@ object WatchCommandHandler {
                         consumedDate = dateUsingCurrentSeconds(action.consumedAt),
                         otp = otp,
                     )
-                    LoopAPNSService.sendCarbsViaAPNS(payload).also {
+                    LoopAPNSService.sendCarbsViaAPNS(payload, RemoteCommandOrigin.Watch).also {
                         if (it == null) {
                             TOTPService.markTOTPAsUsed(Storage.loopAPNSQrCodeURL.value)
                             QuickPickMeals.record(action.carbs, 0.0, 0.0, 0.0)
@@ -163,7 +164,7 @@ object WatchCommandHandler {
 
     /** Null when the command was sent, else the error to show. */
     private suspend fun sendTrio(action: WatchCommand.Action): String? = when (action) {
-        is WatchCommand.Action.Bolus -> TrioRemote.bolus(action.units).also {
+        is WatchCommand.Action.Bolus -> TrioRemote.bolus(action.units, RemoteCommandOrigin.Watch).also {
             if (it == null) QuickPickBoluses.record(action.units)
         }
         is WatchCommand.Action.Meal -> TrioRemote.meal(
@@ -172,6 +173,7 @@ object WatchCommandHandler {
             fat = action.fat,
             bolusUnits = action.bolus,
             scheduledTime = WatchCommandValidator.trioScheduledTime(action.consumedAt)?.let(::dateUsingCurrentSeconds),
+            origin = RemoteCommandOrigin.Watch,
         ).also {
             if (it == null && action.carbs > 0) QuickPickMeals.record(action.carbs, action.fat, action.protein, action.bolus)
         }
