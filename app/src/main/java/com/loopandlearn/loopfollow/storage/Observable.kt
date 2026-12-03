@@ -53,6 +53,9 @@ object Observable {
 
     val isNotLooping = ObservableValue(false)
 
+    /** Greatest Nightscout `_id` in the latest treatments download; null until one has loaded. */
+    val treatmentsKnownThroughID = ObservableValue<String?>(null)
+
     /** CGM state reported after the newest reading; null while readings flow. */
     val cgmSensorState = ObservableValue<CGMSensorState?>(null)
 

@@ -4,6 +4,7 @@ import com.loopandlearn.loopfollow.helpers.LogManager
 import com.loopandlearn.loopfollow.helpers.nowSeconds
 import com.loopandlearn.loopfollow.nightscout.NightscoutUtils
 import com.loopandlearn.loopfollow.remote.APNSDelivery
+import com.loopandlearn.loopfollow.remote.RemoteCommandOrigin
 import com.loopandlearn.loopfollow.remote.RemoteCommandRefresh
 import com.loopandlearn.loopfollow.remote.RemoteSetupMessage
 import com.loopandlearn.loopfollow.remote.profiles.ScheduledProfileSwitch
@@ -57,11 +58,12 @@ class LoopAPNSPayload(
 object LoopAPNSCommands {
     fun commandHeader(otp: String, alert: String, now: Double): MutableMap<String, JsonElement> = LoopCommandsCore.commandHeader(otp, alert, now)
 
-    fun carbsCommandPayload(payload: LoopAPNSPayload, now: Double = nowSeconds()): MutableMap<String, JsonElement> =
-        LoopCommandsCore.carbsCommandPayload(payload.core(), now)
+    /** [knownThroughID] is the newest Nightscout treatment `_id` the sender had seen; Loop rejects the command when newer insulin or carbs exist. */
+    fun carbsCommandPayload(payload: LoopAPNSPayload, knownThroughID: String? = null, now: Double = nowSeconds()): MutableMap<String, JsonElement> =
+        LoopCommandsCore.carbsCommandPayload(payload.core(), knownThroughID, now)
 
-    fun bolusCommandPayload(payload: LoopAPNSPayload, now: Double = nowSeconds()): MutableMap<String, JsonElement> =
-        LoopCommandsCore.bolusCommandPayload(payload.core(), now)
+    fun bolusCommandPayload(payload: LoopAPNSPayload, knownThroughID: String? = null, now: Double = nowSeconds()): MutableMap<String, JsonElement> =
+        LoopCommandsCore.bolusCommandPayload(payload.core(), knownThroughID, now)
 
     fun carbsDeleteCommandPayload(syncIdentifier: String, otp: String, now: Double = nowSeconds()): MutableMap<String, JsonElement> {
         val fields = commandHeader(otp, "Remote Carbs Delete", now)
@@ -241,16 +243,16 @@ object LoopAPNSService {
     /** The size of the push [payload] makes. */
     fun pushSize(payload: Map<String, JsonElement>): Int = LoopAPNSCommands.apnsBody(payload).toByteArray(Charsets.UTF_8).size
 
-    suspend fun sendCarbsViaAPNS(payload: LoopAPNSPayload): String? {
-        val finalPayload = LoopAPNSCommands.carbsCommandPayload(payload)
+    suspend fun sendCarbsViaAPNS(payload: LoopAPNSPayload, origin: RemoteCommandOrigin): String? {
+        val finalPayload = LoopAPNSCommands.carbsCommandPayload(payload, origin.knownThroughID())
         log("Sending carbs: ${f1(payload.carbsAmount ?: 0.0)}g, absorption: ${f1(payload.absorptionTime ?: 3.0)}h")
         val error = sendRemoteCommand(finalPayload)
         if (error == null) RemoteCommandRefresh.commandSent(RemoteCommandRefresh.Change.Meal(payload.carbsAmount ?: 0.0, 0.0))
         return error
     }
 
-    suspend fun sendBolusViaAPNS(payload: LoopAPNSPayload): String? {
-        val finalPayload = LoopAPNSCommands.bolusCommandPayload(payload)
+    suspend fun sendBolusViaAPNS(payload: LoopAPNSPayload, origin: RemoteCommandOrigin): String? {
+        val finalPayload = LoopAPNSCommands.bolusCommandPayload(payload, origin.knownThroughID())
         log("Sending bolus: ${f2(payload.bolusAmount ?: 0.0)}U")
         val error = sendRemoteCommand(finalPayload)
         if (error == null) RemoteCommandRefresh.commandSent(RemoteCommandRefresh.Change.Bolus(payload.bolusAmount ?: 0.0))

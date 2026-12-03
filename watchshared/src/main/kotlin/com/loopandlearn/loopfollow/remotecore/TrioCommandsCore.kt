@@ -2,8 +2,11 @@ package com.loopandlearn.loopfollow.remotecore
 
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import java.math.BigDecimal
+import java.util.UUID
 
 enum class TRCCommandType(val raw: String, val displayName: String) {
     BOLUS("bolus", "Bolus"),
@@ -29,6 +32,40 @@ object TrioCommandsCore {
         put("command_type", type.raw)
         put("timestamp", timestamp)
         build()
+    }
+
+    /** A bolus command with a command id of its own, so Trio enacts it at most once. */
+    fun bolusPayload(
+        user: String,
+        bolusAmount: Double,
+        knownThroughID: String?,
+        now: Double,
+        commandID: String = UUID.randomUUID().toString().uppercase(),
+    ): JsonObject = payload(user, TRCCommandType.BOLUS, now) {
+        put("bolus_amount", JsonPrimitive(BigDecimal.valueOf(bolusAmount)))
+        put("command_id", commandID)
+        knownThroughID?.let { put("known_through_id", it) }
+    }
+
+    /** A meal command with a command id of its own, so Trio enacts it at most once; null fields are left out. */
+    fun mealPayload(
+        user: String,
+        bolusAmount: Double?,
+        carbs: Int?,
+        protein: Int?,
+        fat: Int?,
+        scheduledTime: Double?,
+        knownThroughID: String?,
+        now: Double,
+        commandID: String = UUID.randomUUID().toString().uppercase(),
+    ): JsonObject = payload(user, TRCCommandType.MEAL, now) {
+        bolusAmount?.let { put("bolus_amount", JsonPrimitive(BigDecimal.valueOf(it))) }
+        carbs?.let { put("carbs", it) }
+        protein?.let { put("protein", it) }
+        fat?.let { put("fat", it) }
+        scheduledTime?.let { put("scheduled_time", it) }
+        put("command_id", commandID)
+        knownThroughID?.let { put("known_through_id", it) }
     }
 
     /** The push body carrying the encrypted command. */

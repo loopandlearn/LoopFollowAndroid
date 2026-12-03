@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -185,6 +186,13 @@ object MainEngine {
         }.launchIn(scope)
 
         Storage.showDisplayName.flow.onEach { updateServerText() }.launchIn(scope)
+
+        // The treatments marker belongs to the site it was read from, and to a treatment download that is on.
+        merge(
+            Storage.url.flow.drop(1).map { },
+            Storage.token.flow.drop(1).map { },
+            Storage.downloadTreatments.flow.drop(1).filter { !it }.map { },
+        ).onEach { Observable.treatmentsKnownThroughID.value = null }.launchIn(scope)
 
         merge(Storage.shareUserName.flow, Storage.sharePassword.flow, Storage.shareServer.flow)
             .drop(1)
