@@ -1,6 +1,7 @@
 package com.loopandlearn.loopfollow.alarm
 
 import com.loopandlearn.loopfollow.storage.Observable
+import com.loopandlearn.loopfollow.watch.GlucoseDisplayPrecision
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -377,4 +378,10 @@ data class AlarmData(
     val batteryHistory: List<BatterySample>,
     val recentCarbs: List<CarbSample>,
     val dbSizePercentage: Double?,
-)
+    /** Unit the BG alarms compare in: true for mmol/L, false for mg/dL; null uses the selected unit. */
+    val mmol: Boolean? = null,
+) {
+    /** Rounds a mg/dL value to the precision shown on screen in the alarm's unit, so a threshold and a reading that display the same compare equal. */
+    fun toDisplayPrecision(mgdl: Double): Double =
+        GlucoseDisplayPrecision.toDisplayPrecision(mgdl, mmol ?: com.loopandlearn.loopfollow.helpers.UnitSettingsStore.isMmol)
+}

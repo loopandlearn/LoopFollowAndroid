@@ -46,6 +46,7 @@ class DayNightScheduleTest {
         batteryHistory = emptyList(),
         recentCarbs = emptyList(),
         dbSizePercentage = null,
+        mmol = false,
     )
 
     @Test fun eveningNightStartWrapsPastMidnight() {

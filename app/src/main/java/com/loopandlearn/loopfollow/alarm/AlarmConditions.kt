@@ -19,15 +19,16 @@ abstract class AlarmCondition(val type: AlarmType) {
     fun passesBGLimits(alarm: Alarm, data: AlarmData): Boolean {
         val bgReading = data.bgReadings.lastOrNull()?.sgv
         val haveBG = (bgReading ?: 0) > 0
-        val bg = (bgReading ?: 0).toDouble()
+        val normalize = data::toDisplayPrecision
+        val bg = normalize((bgReading ?: 0).toDouble())
 
         if (alarm.type.isBGBased && !haveBG) return false
         if (checksOwnBGLimits) return true
         if (alarm.belowBG == null && alarm.aboveBG == null) return true
         if (!haveBG) return false
 
-        val lo = alarm.belowBG
-        val hi = alarm.aboveBG
+        val lo = alarm.belowBG?.let(normalize)
+        val hi = alarm.aboveBG?.let(normalize)
         return when {
             lo != null && hi != null -> if (lo < hi) (bg <= lo || bg >= hi) else (hi <= bg && bg <= lo)
             lo != null -> bg <= lo
@@ -146,9 +147,12 @@ class FastDropCondition : AlarmCondition(AlarmType.FAST_DROP) {
         val dropPerReading = alarm.delta?.takeIf { it > 0 } ?: return false
         val needed = alarm.monitoringWindow?.takeIf { it > 0 } ?: return false
         if (data.bgReadings.size < needed + 1) return false
+        // Each drop and the threshold are compared at display precision, so a drop that displays as the picked rate
+        // counts (0.6 mmol/L is stored as 10.81 mg/dL, but a 10 mg/dL drop displays as 0.6).
+        val dropLimit = data.toDisplayPrecision(dropPerReading)
         val readings = data.bgReadings.takeLast(needed + 1)
         for (i in 1..needed) {
-            if ((readings[i - 1].sgv - readings[i].sgv).toDouble() < dropPerReading) return false
+            if (data.toDisplayPrecision((readings[i - 1].sgv - readings[i].sgv).toDouble()) < dropLimit) return false
         }
         return true
     }
@@ -161,7 +165,9 @@ class FastRiseCondition : AlarmCondition(AlarmType.FAST_RISE) {
         val streak = alarm.monitoringWindow?.takeIf { it > 0 } ?: return false
         if (data.bgReadings.size < streak + 1) return false
         val recent = data.bgReadings.takeLast(streak + 1).map { it.sgv }
-        return recent.zipWithNext().all { (a, b) -> (b - a).toDouble() >= rise }
+        // Compared at display precision, so a rise that displays as the picked rate counts.
+        val riseLimit = data.toDisplayPrecision(rise)
+        return recent.zipWithNext().all { (a, b) -> data.toDisplayPrecision((b - a).toDouble()) >= riseLimit }
     }
 }
 
@@ -204,7 +210,8 @@ class FutureCarbsCondition : AlarmCondition(AlarmType.FUTURE_CARBS) {
 class HighBGCondition : AlarmCondition(AlarmType.HIGH) {
     override fun evaluate(alarm: Alarm, data: AlarmData, now: Double): Boolean {
         val high = alarm.aboveBG ?: return false
-        fun isHigh(g: GlucoseValue) = g.sgv > 0 && g.sgv >= high
+        val highLimit = data.toDisplayPrecision(high)
+        fun isHigh(g: GlucoseValue) = g.sgv > 0 && data.toDisplayPrecision(g.sgv.toDouble()) >= highLimit
 
         var persistentOK = true
         val persistentMinutes = alarm.persistentMinutes
@@ -257,7 +264,8 @@ class LowBGCondition : AlarmCondition(AlarmType.LOW) {
     override fun evaluate(alarm: Alarm, data: AlarmData, now: Double): Boolean {
         val belowBG = alarm.belowBG ?: return false
         val latest = data.bgReadings.lastOrNull()?.takeIf { it.sgv > 0 } ?: return false
-        fun isLow(g: GlucoseValue) = g.sgv > 0 && g.sgv <= belowBG
+        val lowLimit = data.toDisplayPrecision(belowBG)
+        fun isLow(g: GlucoseValue) = g.sgv > 0 && data.toDisplayPrecision(g.sgv.toDouble()) <= lowLimit
 
         var predictive = false
         val predictiveMinutes = alarm.predictiveMinutes

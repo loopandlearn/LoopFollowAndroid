@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.loopandlearn.loopfollow.helpers.Localizer
 import com.loopandlearn.loopfollow.helpers.UnitSettingsStore
+import com.loopandlearn.loopfollow.storage.GlucoseConversion
 import com.loopandlearn.loopfollow.storage.GlucoseDisplayUnit
 import com.loopandlearn.loopfollow.ui.theme.LocalAppColors
 import kotlin.math.abs
@@ -109,12 +110,13 @@ fun <T> MenuPickerRow(title: String, selected: T, options: List<T>, label: (T) -
 fun bgPickerValues(range: ClosedFloatingPointRange<Double>): List<Double> {
     return if (UnitSettingsStore.glucoseUnit == GlucoseDisplayUnit.MMOLL) {
         val step = 0.1
-        val lower = ceil((range.start / 18) / step) * step
-        val upper = floor((range.endInclusive / 18) / step) * step
+        val factor = GlucoseConversion.MMOL_TO_MGDL
+        val lower = ceil((range.start / factor) / step) * step
+        val upper = floor((range.endInclusive / factor) / step) * step
         val result = mutableListOf<Double>()
         var v = lower
         while (v <= upper + 1e-9) {
-            result.add(v * 18)
+            result.add(v * factor)
             v += step
         }
         result

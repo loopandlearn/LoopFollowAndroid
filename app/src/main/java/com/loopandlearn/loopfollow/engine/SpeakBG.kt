@@ -5,6 +5,7 @@ import android.speech.tts.TextToSpeech
 import com.loopandlearn.loopfollow.LoopFollowApplication
 import com.loopandlearn.loopfollow.helpers.Localizer
 import com.loopandlearn.loopfollow.helpers.LogManager
+import com.loopandlearn.loopfollow.helpers.UnitSettingsStore
 import com.loopandlearn.loopfollow.storage.Storage
 import java.util.Locale
 import kotlin.math.abs
@@ -36,30 +37,37 @@ object SpeakBG {
 
     fun evaluateSpeakConditions(currentValue: Int, previousValue: Int) {
         if (!Storage.speakBG.value) return
-        val low = Storage.speakLowBGLimit.value.toInt()
-        val high = Storage.speakHighBGLimit.value.toInt()
-        val fastDrop = Storage.speakFastDropDelta.value.toInt()
+        // Compare at display precision, like the BG alarms, so a reading is spoken when the number on screen is at or
+        // past the limit shown in settings. The drop is rounded the same way as the spoken change.
+        val normalize = UnitSettingsStore::normalizeToDisplayPrecision
+        val lowLimit = normalize(Storage.speakLowBGLimit.value)
+        val highLimit = normalize(Storage.speakHighBGLimit.value)
+        val fastDropLimit = normalize(Storage.speakFastDropDelta.value)
+        fun isAtOrBelowLow(mgdl: Int) = normalize(mgdl.toDouble()) <= lowLimit
+        fun isAtOrAboveHigh(mgdl: Int) = normalize(mgdl.toDouble()) >= highLimit
 
         if (Storage.speakBGAlways.value) {
             speak(currentValue, previousValue)
             LogManager.log(LogManager.Category.GENERAL, "Speaking because 'Always' is enabled.", isDebug = true)
             return
         }
-        if (Storage.speakLowBG.value && (currentValue <= low || previousValue <= low)) {
+        if (Storage.speakLowBG.value && (isAtOrBelowLow(currentValue) || isAtOrBelowLow(previousValue))) {
             speak(currentValue, previousValue)
             LogManager.log(LogManager.Category.GENERAL, "Speaking because of 'Low' condition.", isDebug = true)
             return
         }
         if (Storage.speakProactiveLowBG.value) {
             val first = MainEngine.predictionData.firstOrNull()
-            val predictive = first != null && first.sgv <= Storage.speakLowBGLimit.value
-            if (predictive || currentValue <= low || previousValue <= low || (currentValue <= high && previousValue - currentValue >= fastDrop)) {
+            val predictive = first != null && isAtOrBelowLow(first.sgv)
+            if (predictive || isAtOrBelowLow(currentValue) || isAtOrBelowLow(previousValue) ||
+                (normalize(currentValue.toDouble()) <= highLimit && normalize((previousValue - currentValue).toDouble()) >= fastDropLimit)
+            ) {
                 speak(currentValue, previousValue)
                 LogManager.log(LogManager.Category.GENERAL, "Speaking because of 'Proactive Low' condition. Predictive trigger: $predictive", isDebug = true)
                 return
             }
         }
-        if (Storage.speakHighBG.value && (currentValue >= high || previousValue >= high)) {
+        if (Storage.speakHighBG.value && (isAtOrAboveHigh(currentValue) || isAtOrAboveHigh(previousValue))) {
             speak(currentValue, previousValue)
             LogManager.log(LogManager.Category.GENERAL, "Speaking because of 'High' condition.", isDebug = true)
             return
