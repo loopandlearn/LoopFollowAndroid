@@ -4,6 +4,7 @@ import com.loopandlearn.loopfollow.engine.ShareGlucoseData
 import com.loopandlearn.loopfollow.engine.TIRCalculator
 import com.loopandlearn.loopfollow.helpers.UnitSettingsStore
 import com.loopandlearn.loopfollow.storage.GlucoseThresholds
+import com.loopandlearn.loopfollow.watch.GlucoseDisplayPrecision
 import kotlin.math.floor
 
 // MARK: - Data availability
@@ -169,8 +170,19 @@ data class GRICalculationResult(val gri: Double, val hypoComponent: Double, val 
 
 object GRICalculator {
     /** GRI = (3.0 × hypo component) + (1.6 × hyper component), capped at 100, using the standard TIR cut-offs. */
-    fun calculate(bgData: List<ShareGlucoseData>): GRICalculationResult {
+    /**
+     * Readings are compared at the display precision of [mmol] (mmol/L when true, mg/dL
+     * otherwise), which defaults to the selected unit.
+     */
+    fun calculate(bgData: List<ShareGlucoseData>, mmol: Boolean = UnitSettingsStore.isMmol): GRICalculationResult {
         if (bgData.isEmpty()) return GRICalculationResult(0.0, 0.0, 0.0)
+
+        // Compare at display precision so readings that show the same value share a band.
+        fun normalize(value: Double) = GlucoseDisplayPrecision.toDisplayPrecision(value, mmol)
+        val vLowLimit = normalize(GlucoseThresholds.VERY_LOW)
+        val lowLimit = normalize(GlucoseThresholds.TIR_LOW)
+        val highLimit = normalize(GlucoseThresholds.TIR_HIGH)
+        val vHighLimit = normalize(GlucoseThresholds.VERY_HIGH)
 
         var vLowCount = 0
         var lowCount = 0
@@ -178,12 +190,12 @@ object GRICalculator {
         var vHighCount = 0
 
         for (reading in bgData) {
-            val glucose = reading.sgv.toDouble()
+            val glucose = normalize(reading.sgv.toDouble())
             when {
-                glucose < GlucoseThresholds.VERY_LOW -> vLowCount++
-                glucose < GlucoseThresholds.TIR_LOW -> lowCount++
-                glucose > GlucoseThresholds.VERY_HIGH -> vHighCount++
-                glucose > GlucoseThresholds.TIR_HIGH -> highCount++
+                glucose < vLowLimit -> vLowCount++
+                glucose < lowLimit -> lowCount++
+                glucose > vHighLimit -> vHighCount++
+                glucose > highLimit -> highCount++
             }
         }
 

@@ -161,9 +161,18 @@ class WatchTests {
     }
 
     @Test
-    fun rangeMatchesPhone() {
-        assertEquals(WatchFormat.BgRange.LOW, WatchFormat.range(70.0, 70.0, 180.0))
-        assertEquals(WatchFormat.BgRange.IN_RANGE, WatchFormat.range(71.0, 70.0, 180.0))
-        assertEquals(WatchFormat.BgRange.HIGH, WatchFormat.range(180.0, 70.0, 180.0))
+    fun rangeMatchesPhoneWithReadingOnALineInRange() {
+        assertEquals(GlucoseBand.LOW, WatchFormat.range(69.0, 70.0, 180.0, WatchUnit.MGDL))
+        assertEquals(GlucoseBand.IN_RANGE, WatchFormat.range(70.0, 70.0, 180.0, WatchUnit.MGDL))
+        assertEquals(GlucoseBand.IN_RANGE, WatchFormat.range(180.0, 70.0, 180.0, WatchUnit.MGDL))
+        assertEquals(GlucoseBand.HIGH, WatchFormat.range(181.0, 70.0, 180.0, WatchUnit.MGDL))
+    }
+
+    @Test
+    fun rangeComparesAtTheDisplayedMmolPrecision() {
+        // 181 mg/dL displays 10.0, the high line; 182 displays 10.1.
+        assertEquals(GlucoseBand.IN_RANGE, WatchFormat.range(181.0, 70.0, 180.0, WatchUnit.MMOL))
+        assertEquals(GlucoseBand.HIGH, WatchFormat.range(182.0, 70.0, 180.0, WatchUnit.MMOL))
+        assertEquals(GlucoseBand.LOW, WatchFormat.range(69.0, 70.0, 180.0, WatchUnit.MMOL))
     }
 }

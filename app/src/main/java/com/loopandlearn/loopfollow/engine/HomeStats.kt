@@ -10,13 +10,15 @@ import com.loopandlearn.loopfollow.helpers.VariabilityMetricMode
 import com.loopandlearn.loopfollow.helpers.nowSeconds
 import com.loopandlearn.loopfollow.storage.GlucoseDisplayUnit
 import com.loopandlearn.loopfollow.storage.Storage
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import com.loopandlearn.loopfollow.watch.GlucoseBand
+import com.loopandlearn.loopfollow.watch.GlucoseDisplayPrecision
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.util.Calendar
 import kotlin.math.sqrt
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /** printf-style fixed formatting: rounds the exact binary value, as "%.Nf" does. */
 fun cFormat(value: Double, digits: Int): String =
@@ -32,16 +34,16 @@ class StatsData(bgData: List<ShareGlucoseData>) {
     var coefficientOfVariation: Float = 0f
 
     init {
-        val (low, high) = UnitSettingsStore.effectiveThresholds()
+        val thresholds = UnitSettingsStore.effectiveThresholds()
         var countLow = 0
         var countRange = 0
         var countHigh = 0
         var total = 0
         for (r in bgData) {
-            when {
-                r.sgv < low -> countLow++
-                r.sgv > high -> countHigh++
-                else -> countRange++
+            when (UnitSettingsStore.glucoseBand(r.sgv.toDouble(), thresholds)) {
+                GlucoseBand.LOW -> countLow++
+                GlucoseBand.HIGH -> countHigh++
+                GlucoseBand.IN_RANGE -> countRange++
             }
             total += r.sgv
         }
@@ -71,20 +73,39 @@ class StatsData(bgData: List<ShareGlucoseData>) {
 data class TIRPercentages(val veryLow: Double, val low: Double, val inRange: Double, val high: Double, val veryHigh: Double)
 
 object TIRCalculator {
-    fun calculatePercentages(readings: List<Double>, veryLow: Double, low: Double, high: Double, veryHigh: Double): TIRPercentages {
+    /**
+     * Percentages of mg/dL [readings] in each band. Readings and thresholds are compared at
+     * the display precision of [mmol] (mmol/L when true, mg/dL otherwise), which defaults to
+     * the selected unit.
+     */
+    fun calculatePercentages(
+        readings: List<Double>,
+        veryLow: Double,
+        low: Double,
+        high: Double,
+        veryHigh: Double,
+        mmol: Boolean = UnitSettingsStore.isMmol,
+    ): TIRPercentages {
         val total = readings.size.toDouble()
         if (total <= 0) return TIRPercentages(0.0, 0.0, 0.0, 0.0, 0.0)
+        // Compare at display precision so readings that show the same value share a band.
+        fun normalize(value: Double) = GlucoseDisplayPrecision.toDisplayPrecision(value, mmol)
+        val veryLowLimit = normalize(veryLow)
+        val lowLimit = normalize(low)
+        val highLimit = normalize(high)
+        val veryHighLimit = normalize(veryHigh)
         var vl = 0
         var l = 0
         var r = 0
         var h = 0
         var vh = 0
-        for (g in readings) {
+        for (reading in readings) {
+            val g = normalize(reading)
             when {
-                g < veryLow -> vl++
-                g < low -> l++
-                g > veryHigh -> vh++
-                g > high -> h++
+                g < veryLowLimit -> vl++
+                g < lowLimit -> l++
+                g > veryHighLimit -> vh++
+                g > highLimit -> h++
                 else -> r++
             }
         }

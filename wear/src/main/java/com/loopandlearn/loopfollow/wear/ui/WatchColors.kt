@@ -1,9 +1,11 @@
 package com.loopandlearn.loopfollow.wear.ui
 
 import androidx.compose.ui.graphics.Color
+import com.loopandlearn.loopfollow.watch.GlucoseBand
 import com.loopandlearn.loopfollow.watch.InfoColorLevel
 import com.loopandlearn.loopfollow.watch.WatchFormat
 import com.loopandlearn.loopfollow.watch.WatchPredictionLine
+import com.loopandlearn.loopfollow.watch.WatchUnit
 
 /** The phone's dark-mode colors. */
 object WatchColors {
@@ -17,13 +19,16 @@ object WatchColors {
     val primary = Color.White
     val secondary = Color(0x99EBEBF5)
 
-    /** Phone semantics: yellow at or above high, red at or below low, green in range; white when "Color BG Text" is off. */
-    fun bg(mgdl: Double, lowMgdl: Double, highMgdl: Double, colored: Boolean = true): Color {
+    /**
+     * Phone semantics: yellow above high, red below low, green in range, with a reading on a
+     * line in range, compared at the precision shown in [unit]; white when "Color BG Text" is off.
+     */
+    fun bg(mgdl: Double, lowMgdl: Double, highMgdl: Double, unit: WatchUnit, colored: Boolean = true): Color {
         if (!colored) return primary
-        return when (WatchFormat.range(mgdl, lowMgdl, highMgdl)) {
-            WatchFormat.BgRange.HIGH -> yellow
-            WatchFormat.BgRange.LOW -> red
-            WatchFormat.BgRange.IN_RANGE -> green
+        return when (WatchFormat.range(mgdl, lowMgdl, highMgdl, unit)) {
+            GlucoseBand.HIGH -> yellow
+            GlucoseBand.LOW -> red
+            GlucoseBand.IN_RANGE -> green
         }
     }
 

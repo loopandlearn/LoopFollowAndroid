@@ -1,5 +1,7 @@
 package com.loopandlearn.loopfollow.helpers
 
+import com.loopandlearn.loopfollow.watch.GlucoseBand
+import com.loopandlearn.loopfollow.watch.GlucoseDisplayPrecision
 import com.loopandlearn.loopfollow.storage.GlucoseConversion
 import com.loopandlearn.loopfollow.storage.GlucoseDisplayUnit
 import com.loopandlearn.loopfollow.storage.GlucoseThresholds
@@ -32,6 +34,21 @@ object UnitSettingsStore {
     /** The effective low/high thresholds (in mg/dL) for the current range mode. */
     fun effectiveThresholds(): Pair<Double, Double> =
         timeInRangeMode.fixedThresholds ?: (Storage.lowLine.value to Storage.highLine.value)
+
+    /** Whether glucose is shown in mmol/L, the unit readings and lines are compared in. */
+    val isMmol: Boolean get() = glucoseUnit == GlucoseDisplayUnit.MMOLL
+
+    /**
+     * Rounds a mg/dL value to the display precision of the current unit, so colors,
+     * stats and alarms match the number shown. Apply to both the reading and the threshold.
+     */
+    fun normalizeToDisplayPrecision(mgdl: Double): Double = GlucoseDisplayPrecision.toDisplayPrecision(mgdl, isMmol)
+
+    /** Band of a mg/dL reading against the selected range (or [thresholds] when given). */
+    fun glucoseBand(mgdl: Double, thresholds: Pair<Double, Double>? = null): GlucoseBand {
+        val (low, high) = thresholds ?: effectiveThresholds()
+        return GlucoseBand.of(mgdl, low, high, isMmol)
+    }
 
     data class BandThresholds(val veryLow: Double, val low: Double, val high: Double, val veryHigh: Double)
 

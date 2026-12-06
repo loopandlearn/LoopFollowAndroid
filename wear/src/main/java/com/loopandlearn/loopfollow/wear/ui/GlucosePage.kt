@@ -54,6 +54,7 @@ import com.loopandlearn.loopfollow.watch.WatchDataSource
 import com.loopandlearn.loopfollow.watch.WatchFormat
 import com.loopandlearn.loopfollow.watch.WatchRemoteConfig
 import com.loopandlearn.loopfollow.watch.WatchState
+import com.loopandlearn.loopfollow.watch.WatchUnit
 import com.loopandlearn.loopfollow.wear.MainActivity
 import com.loopandlearn.loopfollow.wear.WatchCommandSender
 import com.loopandlearn.loopfollow.wear.WatchSession
@@ -135,7 +136,7 @@ private fun Glucose(state: WatchState, now: Double) {
                 WatchFormat.glucose(snapshot.glucose, snapshot.unit),
                 fontSize = 50.sp,
                 fontWeight = FontWeight.Black,
-                color = WatchColors.bg(snapshot.glucose, state.lowMgdl, state.highMgdl, state.colorBGText),
+                color = WatchColors.bg(snapshot.glucose, state.lowMgdl, state.highMgdl, snapshot.unit, state.colorBGText),
                 textDecoration = if (stale) TextDecoration.LineThrough else null,
                 maxLines = 1,
                 modifier = Modifier.padding(horizontal = 30.dp),
@@ -254,7 +255,7 @@ fun Sparkline(state: WatchState, now: Double, modifier: Modifier = Modifier) {
         drawLine(WatchColors.yellow.copy(alpha = 0.5f), Offset(0f, y(state.highMgdl)), Offset(size.width, y(state.highMgdl)), 1.dp.toPx(), pathEffect = dash)
         drawLine(WatchColors.red.copy(alpha = 0.5f), Offset(0f, y(state.lowMgdl)), Offset(size.width, y(state.lowMgdl)), 1.dp.toPx(), pathEffect = dash)
         for (r in readings) {
-            drawCircle(WatchColors.bg(r.v, state.lowMgdl, state.highMgdl), radius = 1.6.dp.toPx(), center = Offset(x(r.t), y(r.v)))
+            drawCircle(WatchColors.bg(r.v, state.lowMgdl, state.highMgdl, state.snapshot?.unit ?: WatchUnit.MGDL), radius = 1.6.dp.toPx(), center = Offset(x(r.t), y(r.v)))
         }
     }
 }

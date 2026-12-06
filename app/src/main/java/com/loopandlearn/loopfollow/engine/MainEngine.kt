@@ -5,32 +5,33 @@ import com.loopandlearn.loopfollow.helpers.LogManager
 import com.loopandlearn.loopfollow.helpers.UnitSettingsStore
 import com.loopandlearn.loopfollow.helpers.nowSeconds
 import com.loopandlearn.loopfollow.helpers.positionalMinutes
+import com.loopandlearn.loopfollow.info.InfoColoring
+import com.loopandlearn.loopfollow.info.InfoDisplayItem
 import com.loopandlearn.loopfollow.info.InfoManager
 import com.loopandlearn.loopfollow.info.InfoType
-import com.loopandlearn.loopfollow.info.InfoDisplayItem
-import com.loopandlearn.loopfollow.info.InfoColoring
 import com.loopandlearn.loopfollow.storage.Observable
 import com.loopandlearn.loopfollow.storage.Storage
 import com.loopandlearn.loopfollow.storage.TabItem
 import com.loopandlearn.loopfollow.storage.UiColor
+import com.loopandlearn.loopfollow.watch.GlucoseBand
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.merge
-import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 
 data class ShareGlucoseData(val sgv: Int, val date: Double, val direction: String?)
 
@@ -175,6 +176,9 @@ object MainEngine {
             Storage.statsSinceMidnight.flow, Storage.lowLine.flow, Storage.highLine.flow,
             Storage.graphTimeZoneEnabled.flow, Storage.graphTimeZoneIdentifier.flow,
         ).drop(1).onEach {
+            // Readings are colored at the unit's display precision, so a unit or line change
+            // can move the current reading across a line.
+            updateBGTextAppearance()
             updateStats()
             chartChanged()
         }.launchIn(scope)
@@ -341,11 +345,10 @@ object MainEngine {
     fun updateBGTextAppearance() {
         val latest = bgData.lastOrNull() ?: return
         if (Storage.colorBGText.value) {
-            val (low, high) = UnitSettingsStore.effectiveThresholds()
-            Observable.bgTextColor.value = when {
-                latest.sgv.toDouble() >= high -> UiColor.YELLOW
-                latest.sgv.toDouble() <= low -> UiColor.RED
-                else -> UiColor.GREEN
+            Observable.bgTextColor.value = when (UnitSettingsStore.glucoseBand(latest.sgv.toDouble())) {
+                GlucoseBand.HIGH -> UiColor.YELLOW
+                GlucoseBand.LOW -> UiColor.RED
+                GlucoseBand.IN_RANGE -> UiColor.GREEN
             }
         } else {
             Observable.bgTextColor.value = UiColor.PRIMARY
