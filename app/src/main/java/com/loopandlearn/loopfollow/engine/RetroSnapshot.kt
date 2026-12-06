@@ -87,6 +87,14 @@ fun MainEngine.retroSnapshot(date: Double): RetroSnapshot {
     )
 }
 
+/**
+ * The basal rate the chart draws at [time]: each point holds until the next one in time order,
+ * so where a temp basal is replaced, the start of the new one wins over the end of the old one
+ * at the same time.
+ */
+internal fun retroBasalRate(time: Double, basal: List<BasalGraphPoint>): Double? =
+    basal.sortedBy { it.date }.lastOrNull { it.date <= time }?.basalRate
+
 private fun MainEngine.retroRows(date: Double, sample: DeviceStatusHistorySample?): Map<InfoType, RetroSnapshot.Row> {
     val rows = mutableMapOf<InfoType, RetroSnapshot.Row>()
     fun set(type: InfoType, value: String?, numeric: Double? = null) {
@@ -153,7 +161,7 @@ private fun MainEngine.retroRows(date: Double, sample: DeviceStatusHistorySample
         set(type, live.value, live.numericValue)
     }
 
-    basalData.filter { it.date <= date }.maxByOrNull { it.date }?.basalRate?.let { rate ->
+    retroBasalRate(date, basalData)?.let { rate ->
         val actual = Localizer.formatToLocalizedString(rate, 2, 0)
         val scheduled = profileManager.basal(millis)
         set(InfoType.BASAL, if (scheduled != null && scheduled != actual) "$scheduled $arrow $actual" else actual)
