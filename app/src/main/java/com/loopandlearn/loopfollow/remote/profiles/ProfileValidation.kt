@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.pow
 import kotlin.math.roundToLong
@@ -31,13 +32,24 @@ data class ProfileEditLimits(
         val isUsable: Boolean
             get() = min.isFinite() && max.isFinite() && step.isFinite() && step > 0 && min <= max && (max - min) / step <= 20000
 
-        /** Every value from [min] to [max] in steps of [step], rounded to the step's decimals. */
+        /**
+         * [min], the multiples of [step] between the bounds and [max], rounded to the step's decimals: the values the
+         * phone's picker offers when a bound is not a multiple of the step.
+         */
         val values: List<Double>
             get() {
                 if (!isUsable) return emptyList()
                 val decimals = decimals(step)
-                val count = floor((max - min) / step + 1e-9).toInt()
-                return (0..count).map { round(min + it * step, decimals) }
+                val first = ceil(min / step - 1e-9).toLong()
+                val last = floor(max / step + 1e-9).toLong()
+                val values = mutableListOf(round(min, maxOf(decimals, decimals(min))))
+                for (index in first..last) {
+                    val value = round(index * step, decimals)
+                    if (abs(value - values.last()) > TOLERANCE) values.add(value)
+                }
+                val upper = round(max, maxOf(decimals, decimals(max)))
+                if (abs(upper - values.last()) > TOLERANCE) values.add(upper)
+                return values
             }
 
         fun contains(value: Double) = value >= min - TOLERANCE && value <= max + TOLERANCE
@@ -69,7 +81,7 @@ data class ProfileEditLimits(
     fun isAllowedBasalRate(rate: Double) = allowedBasalRates.any { abs(it - rate) < TOLERANCE }
 
     /** The most segments a schedule may have: the published maximum, never more than one per segment slot. */
-    val segmentLimit: Int get() = minOf(maxSegments, 86400 / segmentSeconds)
+    val segmentLimit: Int get() = if (segmentSeconds > 0) minOf(maxSegments, 86400 / segmentSeconds) else 0
 
     /** The most segments a schedule of [kind] may have; basal also stays within the pump's entry limit. */
     fun segmentLimit(kind: ProfileScheduleKind): Int =
@@ -241,47 +253,90 @@ object ProfileValidation {
         return null
     }
 
-    /** Everything that keeps [values] from being sent within [limits]. Empty when the profile can be sent. */
-    fun problems(values: TherapyProfileValues, limits: ProfileEditLimits): List<String> {
+    /** Everything that keeps the [schedules] of [values] from being sent within [limits]. Empty when they can be sent. */
+    fun problems(
+        values: TherapyProfileValues,
+        limits: ProfileEditLimits,
+        schedules: Set<ProfileScheduleKind> = ProfileScheduleKind.entries.toSet(),
+    ): List<String> {
         val problems = mutableListOf<String>()
         if (values.units != limits.normalizedUnits) {
             problems.add("The profile is in ${values.units}, but the limits are in ${limits.normalizedUnits}.")
         }
-        val schedules = listOf(
+        val starts = listOf(
             ProfileScheduleKind.CORRECTION_RANGE to values.target.map { it.seconds },
             ProfileScheduleKind.CARB_RATIO to values.carbRatio.map { it.seconds },
             ProfileScheduleKind.BASAL to values.basal.map { it.seconds },
             ProfileScheduleKind.SENSITIVITY to values.sensitivity.map { it.seconds },
         )
-        for ((kind, starts) in schedules) problems += scheduleProblems(starts, kind, limits)
+        for ((kind, kindStarts) in starts) if (kind in schedules) problems += scheduleProblems(kindStarts, kind, limits)
         for ((kind, items) in listOf(
             ProfileScheduleKind.CARB_RATIO to values.carbRatio,
             ProfileScheduleKind.BASAL to values.basal,
             ProfileScheduleKind.SENSITIVITY to values.sensitivity,
         )) {
+            if (kind !in schedules) continue
             if (items.any { limits.status(it.value, kind) == ProfileValueStatus.NOT_ALLOWED }) {
                 problems.add("${kind.title}: a value is outside what is allowed. ${limits.boundsText(kind)}")
             }
         }
         val range = ProfileScheduleKind.CORRECTION_RANGE
-        if (values.target.any { limits.status(it.low, range) == ProfileValueStatus.NOT_ALLOWED || limits.status(it.high, range) == ProfileValueStatus.NOT_ALLOWED }) {
-            problems.add("Correction Range: a value is outside what is allowed. ${limits.boundsText(range)}")
-        }
-        if (values.target.any { it.low > it.high + ProfileEditLimits.TOLERANCE }) {
-            problems.add("Correction Range: the low value must not be above the high value.")
+        if (range in schedules) {
+            if (values.target.any { limits.status(it.low, range) == ProfileValueStatus.NOT_ALLOWED || limits.status(it.high, range) == ProfileValueStatus.NOT_ALLOWED }) {
+                problems.add("Correction Range: a value is outside what is allowed. ${limits.boundsText(range)}")
+            }
+            if (values.target.any { it.low > it.high + ProfileEditLimits.TOLERANCE }) {
+                problems.add("Correction Range: the low value must not be above the high value.")
+            }
         }
         return problems
     }
 
     /**
-     * Everything that keeps [command] from being sent within [limits]. A save that keeps the values of the
-     * profile it updates (a pure rename) is not checked against the limits, which may have changed since the
-     * values were stored.
+     * The schedules of [values] that differ from [original]. With [singleTarget], a correction range also counts as
+     * unchanged when it matches [original] with each high value set to its low value, as the editor shows it.
      */
-    fun problems(command: ProfileCommand, limits: ProfileEditLimits): List<String> {
+    fun changedSchedules(original: TherapyProfileValues, values: TherapyProfileValues, singleTarget: Boolean = false): Set<ProfileScheduleKind> {
+        val changed = mutableSetOf<ProfileScheduleKind>()
+        if (values.basal != original.basal) changed.add(ProfileScheduleKind.BASAL)
+        if (values.carbRatio != original.carbRatio) changed.add(ProfileScheduleKind.CARB_RATIO)
+        if (values.sensitivity != original.sensitivity) changed.add(ProfileScheduleKind.SENSITIVITY)
+        val editorTarget = ProfileDraft.of(original, singleTarget).values.target
+        if (values.target != original.target && values.target != editorTarget) changed.add(ProfileScheduleKind.CORRECTION_RANGE)
+        return changed
+    }
+
+    /**
+     * Everything that keeps [command] from being sent within [limits]. A save of an existing profile is checked only
+     * in the schedules it changes, as Loop and Trio check it, so a schedule that no longer fits the limits does not
+     * keep the others from being corrected. A pure rename is not checked against the limits.
+     */
+    fun problems(command: ProfileCommand, limits: ProfileEditLimits, singleTarget: Boolean = false): List<String> {
         if (command !is ProfileCommand.Save) return emptyList()
-        if (command.original != null && command.original.values == command.values) return emptyList()
-        return problems(command.values, limits)
+        val original = command.original ?: return problems(command.values, limits)
+        val changed = changedSchedules(original.values, command.values, singleTarget)
+        if (changed.isEmpty()) return emptyList()
+        return problems(command.values, limits, changed)
+    }
+
+    /**
+     * Why Loop or Trio would refuse to activate [profile] under [limits], or empty when nothing in the limits stands in
+     * the way. Empty when the limits are not usable, the profile could not be read completely, or the two are in
+     * different units, since the profile can't be judged then.
+     */
+    fun activationProblems(profile: TherapyProfile, limits: ProfileEditLimits?): List<String> {
+        if (limits == null || !limits.isUsable || !profile.isWellFormed || profile.values.units != limits.normalizedUnits) return emptyList()
+        return problems(profile.values, limits)
+    }
+
+    /** The problems of the schedules a save of an existing profile leaves unchanged; they stay stored as they are. */
+    fun unchangedProblems(command: ProfileCommand, limits: ProfileEditLimits?, singleTarget: Boolean = false): List<String> {
+        if (command !is ProfileCommand.Save) return emptyList()
+        val original = command.original ?: return emptyList()
+        if (limits == null || !limits.isUsable || !original.isWellFormed || command.values.units != limits.normalizedUnits) return emptyList()
+        val unchanged = ProfileScheduleKind.entries.toSet() - changedSchedules(original.values, command.values, singleTarget)
+        if (unchanged.isEmpty()) return emptyList()
+        return problems(command.values, limits, unchanged)
     }
 
     fun scheduleProblems(starts: List<Int>, kind: ProfileScheduleKind, limits: ProfileEditLimits): List<String> {
@@ -289,7 +344,7 @@ object ProfileValidation {
         val problems = mutableListOf<String>()
         if (first != 0) problems.add("${kind.title}: the first time must be midnight.")
         if (starts.zipWithNext().any { (a, b) -> a >= b }) problems.add("${kind.title}: each time must be later than the one before.")
-        if (starts.any { it < 0 || it >= 86400 || it % limits.segmentSeconds != 0 }) {
+        if (starts.any { it < 0 || it >= 86400 || limits.segmentSeconds <= 0 || it % limits.segmentSeconds != 0 }) {
             problems.add("${kind.title}: times must be on the ${limits.segmentSeconds / 60}-minute grid.")
         }
         val segmentLimit = limits.segmentLimit(kind)
