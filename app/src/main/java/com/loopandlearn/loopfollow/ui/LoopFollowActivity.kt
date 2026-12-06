@@ -90,7 +90,6 @@ class LoopFollowActivity : FragmentActivity() {
         setContent {
             LoopFollowTheme {
                 val onboarded by Storage.hasCompletedOnboarding.flow.collectAsStateWithLifecycle()
-                val telemetryDecided by Storage.telemetryConsentDecisionMade.flow.collectAsStateWithLifecycle()
                 val alarmId by Observable.currentAlarm.flow.collectAsStateWithLifecycle()
                 if (keyguardLocked.value && alarmId != null) {
                     androidx.compose.foundation.layout.Box(
@@ -101,8 +100,6 @@ class LoopFollowActivity : FragmentActivity() {
                 MainTabView()
                 when {
                     !onboarded -> com.loopandlearn.loopfollow.ui.onboarding.OnboardingScreen(onClose = {})
-                    // Telemetry consent first; the notification request follows once it is decided.
-                    !telemetryDecided -> com.loopandlearn.loopfollow.ui.settings.TelemetryConsentScreen()
                     else -> com.loopandlearn.loopfollow.ui.onboarding.RequestNotificationsIfUndecided()
                 }
             }

@@ -8,7 +8,14 @@ plugins {
 }
 
 // The release version. versionCode grows with it (1.2.3 -> 10203), so every release installs over the one before.
-val lfVersion = "8.0.26"
+val lfVersion = "8.0.28"
+// The commit the APK is built from, sent with telemetry; empty when git or the repository is missing.
+val lfCommitSha: String = runCatching {
+    providers.exec {
+        commandLine("git", "rev-parse", "--short=7", "HEAD")
+        isIgnoreExitValue = true
+    }.standardOutput.asText.get().trim().takeIf { Regex("[0-9a-f]{7}").matches(it) }
+}.getOrNull() ?: ""
 val lfVersionCode = lfVersion.split(".").map { it.toInt() }.let { (major, minor, patch) -> major * 10000 + minor * 100 + patch }
 
 // A second or third LoopFollow next to the first one, each with its own settings: -PlfAppSuffix=Second gives the
@@ -32,6 +39,7 @@ android {
         resValue("string", "app_name", lfDisplayName)
         buildConfigField("String", "APP_SUFFIX", "\"${if (lfAppSuffix.isEmpty()) "" else ".$lfAppSuffix"}\"")
         buildConfigField("String", "BUILD_DATE", "\"${LocalDate.now()}\"")
+        buildConfigField("String", "COMMIT_SHA", "\"$lfCommitSha\"")
     }
 
     // Release signing comes from the environment (LF_KEYSTORE_FILE, LF_KEYSTORE_PASSWORD, LF_KEY_ALIAS,
