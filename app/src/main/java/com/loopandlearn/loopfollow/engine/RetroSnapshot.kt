@@ -13,6 +13,7 @@ import com.loopandlearn.loopfollow.storage.ObservableValue
 import com.loopandlearn.loopfollow.storage.Storage
 import com.loopandlearn.loopfollow.storage.UiColor
 import com.loopandlearn.loopfollow.ui.charts.ChartData
+import com.loopandlearn.loopfollow.watch.GlucoseBand
 import java.util.Calendar
 import kotlin.math.abs
 
@@ -60,11 +61,10 @@ fun MainEngine.retroSnapshot(date: Double): RetroSnapshot {
             else -> Localizer.toDisplayUnits(reading.sgv)
         }
         if (Storage.colorBGText.value) {
-            val (low, high) = UnitSettingsStore.effectiveThresholds()
-            bgColor = when {
-                reading.sgv >= high -> UiColor.YELLOW
-                reading.sgv <= low -> UiColor.RED
-                else -> UiColor.GREEN
+            bgColor = when (UnitSettingsStore.glucoseBand(reading.sgv.toDouble())) {
+                GlucoseBand.HIGH -> UiColor.YELLOW
+                GlucoseBand.LOW -> UiColor.RED
+                GlucoseBand.IN_RANGE -> UiColor.GREEN
             }
         }
         reading.direction?.let { directionText = bgDirectionGraphic(it) }

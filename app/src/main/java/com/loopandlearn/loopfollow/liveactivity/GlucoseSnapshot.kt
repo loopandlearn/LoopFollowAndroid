@@ -8,6 +8,7 @@ import com.loopandlearn.loopfollow.storage.GlucoseDisplayUnit
 import com.loopandlearn.loopfollow.storage.GlucoseThresholds
 import com.loopandlearn.loopfollow.storage.Observable
 import com.loopandlearn.loopfollow.storage.Storage
+import com.loopandlearn.loopfollow.watch.GlucoseBand
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -222,27 +223,30 @@ object LAColors {
     fun backgroundTint(s: GlucoseSnapshot): Int {
         val mgdl = s.glucose
         val (low, high) = UnitSettingsStore.effectiveThresholds()
-        return when {
-            mgdl <= low -> {
+        return when (band(s, low, high)) {
+            GlucoseBand.LOW -> {
                 val raw = 0.48 + (0.85 - 0.48) * ((low - mgdl) / maxOf(low - GlucoseThresholds.VERY_LOW, 1.0))
                 blend(RED, raw.coerceIn(0.48, 0.85))
             }
-            mgdl >= high -> {
+            GlucoseBand.HIGH -> {
                 val raw = 0.44 + (0.85 - 0.44) * ((mgdl - high) / maxOf(324.0 - high, 1.0))
                 blend(ORANGE, raw.coerceIn(0.44, 0.85))
             }
-            else -> blend(GREEN, 0.36)
+            GlucoseBand.IN_RANGE -> blend(GREEN, 0.36)
         }
     }
 
     fun keyline(s: GlucoseSnapshot): Int {
         val (low, high) = UnitSettingsStore.effectiveThresholds()
-        return when {
-            s.glucose <= low -> RED
-            s.glucose >= high -> ORANGE
-            else -> GREEN
+        return when (band(s, low, high)) {
+            GlucoseBand.LOW -> RED
+            GlucoseBand.HIGH -> ORANGE
+            GlucoseBand.IN_RANGE -> GREEN
         }
     }
+
+    private fun band(s: GlucoseSnapshot, low: Double, high: Double): GlucoseBand =
+        GlucoseBand.of(s.glucose, low, high, mmol = s.unit == GlucoseDisplayUnit.MMOLL)
 
     const val NOT_LOOPING = 0xD9FF3B30.toInt()
 

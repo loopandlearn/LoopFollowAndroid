@@ -73,12 +73,10 @@ object WatchFormat {
 
     fun isStale(updatedAt: Double, now: Double) = now - updatedAt >= STALE_AFTER_SECONDS
 
-    /** Phone semantics: high at or above high, low at or below low, otherwise in range. */
-    fun range(mgdl: Double, lowMgdl: Double, highMgdl: Double): BgRange = when {
-        mgdl >= highMgdl -> BgRange.HIGH
-        mgdl <= lowMgdl -> BgRange.LOW
-        else -> BgRange.IN_RANGE
-    }
-
-    enum class BgRange { LOW, IN_RANGE, HIGH }
+    /**
+     * Phone semantics: high above high, low below low, a reading on a line in range.
+     * Compared at the precision shown in [unit], so the band matches the displayed number.
+     */
+    fun range(mgdl: Double, lowMgdl: Double, highMgdl: Double, unit: WatchUnit): GlucoseBand =
+        GlucoseBand.of(mgdl, lowMgdl, highMgdl, mmol = unit == WatchUnit.MMOL)
 }

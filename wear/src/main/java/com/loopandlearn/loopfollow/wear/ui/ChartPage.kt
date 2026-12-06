@@ -172,7 +172,7 @@ private fun ScrubDetails(state: WatchState, marker: Double) {
         Text(shortTime(marker), fontSize = 12.sp, color = WatchColors.secondary, maxLines = 1)
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (nearest != null) {
-                Box(Modifier.size(7.dp).clip(CircleShape).background(WatchColors.bg(nearest.v, state.lowMgdl, state.highMgdl)))
+                Box(Modifier.size(7.dp).clip(CircleShape).background(WatchColors.bg(nearest.v, state.lowMgdl, state.highMgdl, state.snapshot?.unit ?: WatchUnit.MGDL)))
                 Text(" " + WatchFormat.glucose(nearest.v, state.snapshot?.unit ?: WatchUnit.MGDL), fontSize = 12.sp, maxLines = 1)
             } else {
                 Text("—", fontSize = 12.sp)
@@ -291,7 +291,7 @@ fun WatchChart(state: WatchState, now: Double, spanHours: Double, scrubOffset: D
 
         val radius = if (spanHours <= 3) 2.1.dp.toPx() else 1.4.dp.toPx()
         for (r in readings) {
-            drawCircle(WatchColors.bg(r.v, state.lowMgdl, state.highMgdl), radius, Offset(x(r.t), y(minOf(r.v, top))))
+            drawCircle(WatchColors.bg(r.v, state.lowMgdl, state.highMgdl, state.snapshot?.unit ?: WatchUnit.MGDL), radius, Offset(x(r.t), y(minOf(r.v, top))))
         }
 
         // Markers sit next to the BG reading closest in time: boluses above, carbs below, as on the phone.

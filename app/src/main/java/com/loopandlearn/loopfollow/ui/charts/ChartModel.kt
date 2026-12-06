@@ -11,14 +11,15 @@ import com.loopandlearn.loopfollow.helpers.UnitSettingsStore
 import com.loopandlearn.loopfollow.helpers.nowSeconds
 import com.loopandlearn.loopfollow.storage.Prefs
 import com.loopandlearn.loopfollow.storage.Storage
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.doubleOrNull
+import com.loopandlearn.loopfollow.watch.GlucoseBand
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
 
 enum class BGColor { GREEN, YELLOW, RED, YESTERDAY }
 
@@ -149,10 +150,10 @@ class ChartData(
             return final.ifEmpty { null }
         }
 
-        private fun colorFor(sgv: Int, low: Double, high: Double): BGColor = when {
-            sgv >= high -> BGColor.YELLOW
-            sgv <= low -> BGColor.RED
-            else -> BGColor.GREEN
+        private fun colorFor(sgv: Int, low: Double, high: Double): BGColor = when (UnitSettingsStore.glucoseBand(sgv.toDouble(), low to high)) {
+            GlucoseBand.HIGH -> BGColor.YELLOW
+            GlucoseBand.LOW -> BGColor.RED
+            GlucoseBand.IN_RANGE -> BGColor.GREEN
         }
 
         private fun makeRuns(points: List<BGPoint>): List<BGRun> {
