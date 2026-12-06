@@ -196,7 +196,7 @@ fun GeneralSettingsScreen(nav: NavStack, onBack: () -> Unit) {
             formSection(header = "Diagnostics") {
                 ToggleRow("Send anonymous usage stats", Storage.telemetryEnabled.state()) {
                     Storage.telemetryEnabled.value = it
-                    if (it) TelemetryClient.scheduleRecurring()
+                    if (it) TelemetryClient.sharingEnabled() else TelemetryClient.scheduleRecurring()
                 }
                 FormDivider()
                 NavigationRow("What's sent") { nav.push(Route.TelemetryPreview) }

@@ -40,8 +40,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.FindInPage
-import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.CheckCircle
@@ -204,7 +202,6 @@ fun OnboardingScreen(onClose: () -> Unit) {
                         OnboardingStep.TAB_ORDER -> TabOrderStep()
                         OnboardingStep.NOTIFICATIONS -> NotificationsStep(model)
                         OnboardingStep.BATTERY -> BatteryStep(model)
-                        OnboardingStep.TELEMETRY -> TelemetryStep(model)
                         OnboardingStep.COMPLETION -> CompletionStep(model)
                     }
                 }
@@ -816,48 +813,6 @@ private fun BatteryStep(model: OnboardingModel) {
             }
             TextButton(onClick = model::advance, enabled = !requesting) {
                 Text("Not now", color = colors.blue, fontSize = 17.sp, fontWeight = FontWeight.Medium)
-            }
-        }
-    }
-}
-
-@Composable
-private fun TelemetryStep(model: OnboardingModel) {
-    val colors = LocalAppColors.current
-    var showPreview by remember { mutableStateOf(false) }
-    if (showPreview) {
-        BackHandler { showPreview = false }
-        Column(Modifier.fillMaxSize().background(colors.groupedBackground)) {
-            com.loopandlearn.loopfollow.ui.components.NavBar("What's sent", onBack = { showPreview = false })
-            com.loopandlearn.loopfollow.ui.settings.TelemetryPreviewContent()
-        }
-        return
-    }
-    fun decide(enabled: Boolean) {
-        com.loopandlearn.loopfollow.helpers.TelemetryClient.recordDecision(enabled)
-        model.advance()
-    }
-    Column(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Icon(Icons.Outlined.Analytics, null, tint = colors.blue, modifier = Modifier.size(48.dp))
-            Text("Help us help you", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = colors.primaryText)
-            // ANDROID-DEVIATION: Says "Android version"; the app runs on Android.
-            Text(
-                "You can choose to share anonymous information with the developers to help improve LoopFollow — such as app and Android version, device type, which app you're following, and a few settings. Your health data, credentials, time zone, and logs remain on your device.",
-                fontSize = 17.sp,
-                color = colors.secondaryText,
-            )
-            Row(Modifier.clickable { showPreview = true }, verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.FindInPage, null, tint = colors.blue, modifier = Modifier.size(18.dp))
-                Text("See exactly what's sent", fontSize = 15.sp, color = colors.blue, modifier = Modifier.padding(start = 6.dp))
-            }
-            Text("You can change this any time in Settings → General → Diagnostics.", fontSize = 15.sp, color = colors.secondaryText)
-        }
-        Spacer(Modifier.weight(1f))
-        Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            PrimaryButton("Yes, send anonymous stats", modifier = Modifier.fillMaxWidth()) { decide(true) }
-            TextButton(onClick = { decide(false) }) {
-                Text("No thanks", color = colors.blue, fontSize = 17.sp, fontWeight = FontWeight.Medium)
             }
         }
     }
