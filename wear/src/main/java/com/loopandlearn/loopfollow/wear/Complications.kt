@@ -1,7 +1,9 @@
 package com.loopandlearn.loopfollow.wear
 
+import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import androidx.wear.watchface.complications.data.ComplicationData
 import androidx.wear.watchface.complications.data.ComplicationText
 import androidx.wear.watchface.complications.data.ComplicationType
@@ -42,8 +44,8 @@ class GlucoseComplicationService : SuspendingComplicationDataSourceService() {
         val snapshot = WatchStateStore.load(this)?.snapshot
         if (snapshot == null) {
             return when (request.complicationType) {
-                ComplicationType.SHORT_TEXT -> ShortTextComplicationData.Builder(plain("--"), description).build()
-                ComplicationType.LONG_TEXT -> LongTextComplicationData.Builder(plain("LoopFollow --"), description).build()
+                ComplicationType.SHORT_TEXT -> ShortTextComplicationData.Builder(plain("--"), description).setTapAction(openApp()).build()
+                ComplicationType.LONG_TEXT -> LongTextComplicationData.Builder(plain("LoopFollow --"), description).setTapAction(openApp()).build()
                 else -> NoDataComplicationData()
             }
         }
@@ -58,6 +60,14 @@ class GlucoseComplicationService : SuspendingComplicationDataSourceService() {
 
     private val description = PlainComplicationText.Builder("BG from LoopFollow").build()
 
+    /** Tapping the complication opens the LoopFollow watch app. */
+    private fun openApp(): PendingIntent = PendingIntent.getActivity(
+        this,
+        0,
+        Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
     private fun plain(text: String) = PlainComplicationText.Builder(text).build()
 
     /** [template] with ^1 replaced by the minutes since [updatedAt], kept current by the watch face. */
@@ -70,8 +80,11 @@ class GlucoseComplicationService : SuspendingComplicationDataSourceService() {
     private fun data(type: ComplicationType, bg: String, trend: String, delta: String, updatedAt: Double): ComplicationData? = when (type) {
         ComplicationType.SHORT_TEXT -> ShortTextComplicationData.Builder(plain(bg), description)
             .setTitle(withAge("$trend ^1", updatedAt))
+            .setTapAction(openApp())
             .build()
-        ComplicationType.LONG_TEXT -> LongTextComplicationData.Builder(withAge("$bg $trend  $delta · ^1", updatedAt), description).build()
+        ComplicationType.LONG_TEXT -> LongTextComplicationData.Builder(withAge("$bg $trend  $delta · ^1", updatedAt), description)
+            .setTapAction(openApp())
+            .build()
         else -> null
     }
 }
