@@ -147,12 +147,7 @@ object TelemetryClient {
     fun start() {
         recordColdLaunch()
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
-            private var launched = false
-
-            override fun onStart(owner: LifecycleOwner) {
-                // The first start belongs to the cold launch check below.
-                if (launched) checkAndReschedule(SendReason.FOREGROUND) else launched = true
-            }
+            override fun onStart(owner: LifecycleOwner) = checkAndReschedule(SendReason.FOREGROUND)
         })
         checkAndReschedule(SendReason.COLD_LAUNCH)
     }

@@ -12,9 +12,9 @@ val lfVersion = "8.0.28"
 // The commit the APK is built from, sent with telemetry; empty when git or the repository is missing.
 val lfCommitSha: String = runCatching {
     providers.exec {
-        commandLine("git", "rev-parse", "HEAD")
+        commandLine("git", "rev-parse", "--short=7", "HEAD")
         isIgnoreExitValue = true
-    }.standardOutput.asText.get().trim().takeIf { Regex("[0-9a-f]{40}").matches(it) }
+    }.standardOutput.asText.get().trim().takeIf { Regex("[0-9a-f]{7}").matches(it) }
 }.getOrNull() ?: ""
 val lfVersionCode = lfVersion.split(".").map { it.toInt() }.let { (major, minor, patch) -> major * 10000 + minor * 100 + patch }
 

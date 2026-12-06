@@ -37,7 +37,7 @@ fun TelemetryPreviewScreen(onBack: () -> Unit) {
     NavScreen("What's sent", onBack = onBack) { TelemetryPreviewContent() }
 }
 
-/** The payload preview without a navigation bar, for screens that supply their own. */
+/** The payload preview without a navigation bar. */
 @Composable
 fun TelemetryPreviewContent() {
     val colors = LocalAppColors.current
@@ -79,8 +79,8 @@ fun TelemetryPrivacyScreen(onBack: () -> Unit) {
     val colors = LocalAppColors.current
     val sections = listOf(
         "Endpoint" to "Usage stats are on by default. Once a day, and after installing a new build, the app sends a small JSON object to https://lf.bjorkert.se. The endpoint is self-hosted by the maintainer; no third-party analytics service is involved.",
-        // ANDROID-DEVIATION: Lists the Android payload: a random install identifier, manufacturer and model, and Android version; no TestFlight flag or calendar/contact integration flags.
-        "What is sent" to "App version, build commit and build date, the install instance number, a random install identifier created by LoopFollow that resets when the app is uninstalled or its data is cleared, the device manufacturer and model (e.g. Google Pixel 8), and Android version. Whether Nightscout and Dexcom are configured (yes/no — no URLs or usernames). Which app you're following (Loop, Trio, etc), if known. A small set of preference flags (units, appearance mode, remote-command type, background refresh method). The full JSON is visible under Diagnostics → What's sent.",
+        // ANDROID-DEVIATION: Lists the Android payload: a random install identifier, manufacturer and model, and Android version; no TestFlight flag, calendar/contact integration flags or LF Hub fields.
+        "What is sent" to "App version, build commit and build date, the install instance number, a random install identifier created by LoopFollow that resets when the app is uninstalled or its data is cleared, the device manufacturer and model (e.g. Google Pixel 8), the platform (Android), the Android version, and how many times the app was started from scratch in the last 7 days. Whether Nightscout and Dexcom are configured (yes/no — no URLs or usernames). Which app you're following (Loop, Trio, etc), if known. A small set of preference flags (units, appearance mode, remote-command type, background refresh method). The full JSON is visible under Diagnostics → What's sent.",
         "What stays on your device" to "All glucose, insulin, and carb data. Your Nightscout URL and API token. Your Dexcom credentials. Remote-command secrets and APNS keys. Time zone. Location data. Logs — these are never sent automatically; the Settings → Logs sharing flow is unchanged and only triggered by you.",
         "Frequency" to "Once every 24 hours, plus once after installing a new build. Each request also says what triggered it (for example app launch or new build) and, if the previous attempt failed, a short error category. The check runs when the app starts, when it comes to the foreground, and while it is refreshing in the background.",
         "Opt out" to "Use the Send anonymous usage stats toggle above. Turning it off is immediate and persistent, and nothing is sent after that.",
