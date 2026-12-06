@@ -17,7 +17,7 @@ class GlucoseBandTest {
 
     @Test
     fun mgdlLinePickedInMmolIsComparedAsTheWholeNumberItDisplays() {
-        // 3.9 mmol/L is stored as 70.26 (shared factor) or 70.2 (old x18 factor) and shows as 70.
+        // 3.9 mmol/L is stored as 70.26 (shared factor) or 70.2 (x18 factor) and shows as 70.
         for (low in listOf(3.9 * mmolToMgdl, 3.9 * 18)) {
             assertEquals(GlucoseBand.LOW, GlucoseBand.of(69.0, low, 180.0, mmol = false))
             assertEquals(GlucoseBand.IN_RANGE, GlucoseBand.of(70.0, low, 180.0, mmol = false))
@@ -40,7 +40,7 @@ class GlucoseBandTest {
     }
 
     @Test
-    fun mmolLineStoredWithTheOldX18PickerFactorBehavesLikeThePickedValue() {
+    fun mmolLineStoredWithTheX18PickerFactorBehavesLikeThePickedValue() {
         // 3.9 mmol/L picked with x18 is 70.2 mg/dL; 10.0 mmol/L is 180.0.
         assertEquals(GlucoseBand.LOW, GlucoseBand.of(69.0, 70.2, 180.0, mmol = true))
         assertEquals(GlucoseBand.IN_RANGE, GlucoseBand.of(70.0, 70.2, 180.0, mmol = true))

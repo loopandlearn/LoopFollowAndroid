@@ -1,12 +1,12 @@
 package com.loopandlearn.loopfollow.helpers
 
-import com.loopandlearn.loopfollow.watch.GlucoseBand
-import com.loopandlearn.loopfollow.watch.GlucoseDisplayPrecision
 import com.loopandlearn.loopfollow.storage.GlucoseConversion
 import com.loopandlearn.loopfollow.storage.GlucoseDisplayUnit
 import com.loopandlearn.loopfollow.storage.GlucoseThresholds
 import com.loopandlearn.loopfollow.storage.Storage
 import com.loopandlearn.loopfollow.storage.TimeInRangeDisplayMode
+import com.loopandlearn.loopfollow.watch.GlucoseBand
+import com.loopandlearn.loopfollow.watch.GlucoseDisplayPrecision
 import java.text.DateFormat
 import java.text.NumberFormat
 import java.util.Date

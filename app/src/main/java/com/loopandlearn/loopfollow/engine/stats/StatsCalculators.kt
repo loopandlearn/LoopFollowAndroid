@@ -169,8 +169,8 @@ object PercentileCalculator {
 data class GRICalculationResult(val gri: Double, val hypoComponent: Double, val hyperComponent: Double)
 
 object GRICalculator {
-    /** GRI = (3.0 × hypo component) + (1.6 × hyper component), capped at 100, using the standard TIR cut-offs. */
     /**
+     * GRI = (3.0 × hypo component) + (1.6 × hyper component), capped at 100, using the standard TIR cut-offs.
      * Readings are compared at the display precision of [mmol] (mmol/L when true, mg/dL
      * otherwise), which defaults to the selected unit.
      */
