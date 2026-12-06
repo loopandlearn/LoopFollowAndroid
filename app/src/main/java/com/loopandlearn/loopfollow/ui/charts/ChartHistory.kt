@@ -2,6 +2,7 @@ package com.loopandlearn.loopfollow.ui.charts
 
 import com.loopandlearn.loopfollow.engine.DeviceStatusHistory
 import com.loopandlearn.loopfollow.engine.DeviceStatusHistorySample
+import com.loopandlearn.loopfollow.engine.InsulinForecast
 import com.loopandlearn.loopfollow.helpers.Globals
 import com.loopandlearn.loopfollow.helpers.Localizer
 import com.loopandlearn.loopfollow.storage.PredictionDisplayType
@@ -19,37 +20,65 @@ object ChartHistory {
 
     enum class PaneKind(val title: String) {
         IOB("IOB"),
+        INSULIN_ACTIVITY("Activity"),
         COB("COB"),
         SENSITIVITY_RATIO("Sens. Ratio"),
         ;
 
-        val fillsArea: Boolean get() = this == IOB || this == COB
+        val fillsArea: Boolean get() = this == IOB || this == INSULIN_ACTIVITY || this == COB
+
+        /** Values below zero are drawn mirrored above the overlay baseline, in their own color. */
+        val mirrorsNegative: Boolean get() = this == IOB || this == INSULIN_ACTIVITY
 
         val isEnabled: Boolean
             get() = when (this) {
                 IOB -> Storage.showIOBGraph.value
+                INSULIN_ACTIVITY -> Storage.showInsulinActivityGraph.value
                 COB -> Storage.showCOBGraph.value
                 SENSITIVITY_RATIO -> Storage.showSensitivityRatioGraph.value && Storage.device.value != "Loop"
             }
 
         fun value(sample: DeviceStatusHistorySample): Double? = when (this) {
             IOB -> sample.iob
+            INSULIN_ACTIVITY -> sample.insulinActivity
             COB -> sample.cob
             SENSITIVITY_RATIO -> sample.sensitivityRatio
         }
 
+        /** The value this kind takes from an insulin forecast, for the kinds it covers. */
+        fun forecastValue(point: InsulinForecast.Point): Double? = when (this) {
+            IOB -> point.iob
+            INSULIN_ACTIVITY -> point.activity
+            COB, SENSITIVITY_RATIO -> null
+        }
+
         fun format(value: Double): String = when (this) {
             IOB -> Localizer.formatToLocalizedString(value, 2) + "U"
+            INSULIN_ACTIVITY -> Localizer.formatToLocalizedString(value, 2) + "U/h"
             COB -> Localizer.formatToLocalizedString(value, 0) + "g"
             SENSITIVITY_RATIO -> Localizer.formatToLocalizedString(value * 100, 0) + "%"
         }
 
-        fun axisLabel(value: Double): String = if (this == IOB) Localizer.formatToLocalizedString(value, 1) + "U" else format(value)
+        fun axisLabel(value: Double): String = when (this) {
+            IOB -> Localizer.formatToLocalizedString(value, 1) + "U"
+            INSULIN_ACTIVITY -> Localizer.formatToLocalizedString(value, 1) + "U/h"
+            else -> format(value)
+        }
     }
 
-    data class Pane(val kind: PaneKind, val points: List<Point>, val yMin: Double, val yMax: Double, val ticks: List<Double>, val baseline: Double)
+    /** [forecast] is the insulin forecast ahead of the history, drawn dashed. */
+    data class Pane(
+        val kind: PaneKind,
+        val points: List<Point>,
+        val yMin: Double,
+        val yMax: Double,
+        val ticks: List<Double>,
+        val baseline: Double,
+        val forecast: List<Point> = emptyList(),
+    )
 
-    data class OverlaySeries(val kind: PaneKind, val isNegative: Boolean, val points: List<Point>)
+    /** [isNegative]: values below zero, drawn mirrored above the baseline. [isForecast]: insulin forecast, drawn dashed. */
+    data class OverlaySeries(val kind: PaneKind, val isNegative: Boolean, val points: List<Point>, val isForecast: Boolean = false)
 
     data class ForecastCurve(val name: String, val points: List<Pair<Double, Double>>)
 
@@ -68,15 +97,21 @@ object ChartHistory {
         return points
     }
 
-    fun pane(kind: PaneKind, samples: List<DeviceStatusHistorySample>): Pane? {
+    /** The forecast's values for [kind] as one unbroken curve. */
+    fun forecastPoints(kind: PaneKind, forecast: InsulinForecast?): List<Point> =
+        forecast?.points?.mapNotNull { p -> kind.forecastValue(p)?.let { Point(p.date, it, 0) } } ?: emptyList()
+
+    fun pane(kind: PaneKind, samples: List<DeviceStatusHistorySample>, forecast: InsulinForecast? = null): Pane? {
         val points = points(samples, kind::value)
-        val minValue = points.minOfOrNull { it.value } ?: return null
-        val maxValue = points.maxOf { it.value }
+        val forecastPoints = forecastPoints(kind, forecast)
+        val values = (points + forecastPoints).map { it.value }
+        val minValue = values.minOrNull() ?: return null
+        val maxValue = values.max()
         val lower: Double
         val upper: Double
         val ticks: MutableList<Double>
         when (kind) {
-            PaneKind.IOB -> {
+            PaneKind.IOB, PaneKind.INSULIN_ACTIVITY -> {
                 lower = min(0.0, minValue)
                 upper = max(1.0, ceil(maxValue))
                 ticks = mutableListOf(0.0, upper)
@@ -95,31 +130,39 @@ object ChartHistory {
             }
         }
         val pad = (upper - lower) * 0.08
-        return Pane(kind, points, lower - pad, upper + pad, ticks, if (kind.fillsArea) 0.0 else lower - pad)
+        return Pane(kind, points, lower - pad, upper + pad, ticks, if (kind.fillsArea) 0.0 else lower - pad, forecastPoints)
     }
 
     /** Curves scaled into the main chart's bottom band, from 0 to [bandTop] mg/dL. */
-    fun overlay(kinds: List<PaneKind>, samples: List<DeviceStatusHistorySample>, bandTop: Double): List<OverlaySeries> {
+    fun overlay(kinds: List<PaneKind>, samples: List<DeviceStatusHistorySample>, bandTop: Double, forecast: InsulinForecast? = null): List<OverlaySeries> {
         val series = mutableListOf<OverlaySeries>()
         for (kind in kinds) {
             val points = points(samples, kind::value)
-            val minValue = points.minOfOrNull { it.value } ?: continue
-            val maxValue = points.maxOf { it.value }
-            if (kind == PaneKind.IOB) {
+            val forecastPoints = forecastPoints(kind, forecast)
+            val values = (points + forecastPoints).map { it.value }
+            val minValue = values.minOrNull() ?: continue
+            val maxValue = values.max()
+            val curves = listOf(points to false, forecastPoints to true).filter { it.first.isNotEmpty() }
+            if (kind.mirrorsNegative) {
+                // Magnitude scale: negative values are mirrored upward in their own color.
                 val magnitude = ceil(maxOf(abs(minValue), maxValue, 1.0))
-                val (positive, negative) = splitAtZero(points)
-                series.add(OverlaySeries(kind, false, positive.map { it.copy(value = abs(it.value) / magnitude * bandTop) }))
-                if (negative.isNotEmpty()) series.add(OverlaySeries(kind, true, negative.map { it.copy(value = abs(it.value) / magnitude * bandTop) }))
+                for ((curve, isForecast) in curves) {
+                    val (positive, negative) = splitAtZero(curve)
+                    if (positive.isNotEmpty()) series.add(OverlaySeries(kind, false, positive.map { it.copy(value = abs(it.value) / magnitude * bandTop) }, isForecast))
+                    if (negative.isNotEmpty()) series.add(OverlaySeries(kind, true, negative.map { it.copy(value = abs(it.value) / magnitude * bandTop) }, isForecast))
+                }
                 continue
             }
             val (lower, upper) = if (kind == PaneKind.COB) 0.0 to max(10.0, ceil(maxValue / 10) * 10) else min(minValue, 0.9) to max(maxValue, 1.1)
             val span = max(upper - lower, Math.ulp(1.0))
-            series.add(OverlaySeries(kind, false, points.map { it.copy(value = (it.value - lower) / span * bandTop) }))
+            for ((curve, isForecast) in curves) {
+                series.add(OverlaySeries(kind, false, curve.map { it.copy(value = (it.value - lower) / span * bandTop) }, isForecast))
+            }
         }
         return series
     }
 
-    /** Splits IOB at zero crossings so positive and negative runs draw in their own colors. */
+    /** Splits a curve at zero crossings so positive and negative runs draw in their own colors. */
     fun splitAtZero(points: List<Point>): Pair<List<Point>, List<Point>> {
         val positive = mutableListOf<Point>()
         val negative = mutableListOf<Point>()

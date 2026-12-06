@@ -400,16 +400,23 @@ private fun MainEngine.setLoopStatus(text: String) {
     Observable.loopStatusText.value = text
 }
 
+private fun MainEngine.clearOpenAPSInsulinActivity() {
+    insulinForecast = null
+    infoManager.clear(InfoType.INSULIN_ACTIVITY)
+}
+
 private fun MainEngine.deviceStatusOpenAPS(lastDeviceStatus: JsonObject, lastLoopRecord: JsonObject) {
     Storage.device.value = lastDeviceStatus.string("device") ?: ""
     if (lastLoopRecord.hasNonNull("failureReason")) {
         setLoopStatus("X")
+        clearOpenAPSInsulinActivity()
         return
     }
 
     val enactedOrSuggested = lastLoopRecord.obj("suggested") ?: lastLoopRecord.obj("enacted")
     if (enactedOrSuggested == null) {
         setLoopStatus("↻")
+        clearOpenAPSInsulinActivity()
         return
     }
 
@@ -457,6 +464,9 @@ private fun MainEngine.deviceStatusOpenAPS(lastDeviceStatus: JsonObject, lastLoo
         latestIOB = iobMetric
         Observable.iobText.value = iobMetric.formattedValue()
     }
+    insulinForecast = InsulinForecast.parseOpenAPS(lastLoopRecord)
+    val activity = lastLoopRecord.obj("iob")?.double("activity")
+    if (activity != null) infoManager.updateInsulinActivity(activity * 60) else infoManager.clear(InfoType.INSULIN_ACTIVITY)
 
     // COB, falling back to the reason string.
     val cobMetric = CarbMetric.from(enactedOrSuggested, "COB")

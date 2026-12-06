@@ -340,10 +340,17 @@ class ChartData(
             val kinds = ChartHistory.PaneKind.entries.filter { it.isEnabled }
             val showSmoothed = Storage.showSmoothedBG.value && Storage.device.value != "Loop"
             val historyStart = domainStart - ChartHistory.MAX_JOIN_GAP
-            val samples = if (kinds.isEmpty() && !showSmoothed) emptyList() else com.loopandlearn.loopfollow.engine.DeviceStatusHistory.state.samples.filter { it.date >= historyStart }
+            var samples = if (kinds.isEmpty() && !showSmoothed) emptyList() else com.loopandlearn.loopfollow.engine.DeviceStatusHistory.state.samples.filter { it.date >= historyStart }
+            // Loop's activity is computed from treatments, not read from devicestatus.
+            if (ChartHistory.PaneKind.INSULIN_ACTIVITY in kinds && e.loopInsulinActivity.isNotEmpty()) {
+                samples = (samples + e.loopInsulinActivity.filter { it.date >= historyStart }.map { com.loopandlearn.loopfollow.engine.DeviceStatusHistorySample(it.date, insulinActivity = it.value) })
+                    .sortedBy { it.date }
+            }
+            // Same reach as the BG forecast lines.
+            val insulinForecast = e.insulinForecast?.clipped(now + Storage.predictionToLoad.value * 3600)
             val mainPlacement = Storage.historyCurvePlacement.value == com.loopandlearn.loopfollow.storage.HistoryCurvePlacement.MAIN_GRAPH
-            val panes = if (mainPlacement) emptyList() else kinds.mapNotNull { ChartHistory.pane(it, samples) }
-            val overlay = if (mainPlacement) ChartHistory.overlay(kinds, samples, minOf(maxBG * 0.22, low * 0.9)) else emptyList()
+            val panes = if (mainPlacement) emptyList() else kinds.mapNotNull { ChartHistory.pane(it, samples, insulinForecast) }
+            val overlay = if (mainPlacement) ChartHistory.overlay(kinds, samples, minOf(maxBG * 0.22, low * 0.9), insulinForecast) else emptyList()
             val smoothed = if (showSmoothed) ChartHistory.points(samples) { it.smoothedBG } else emptyList()
 
             return ChartData(

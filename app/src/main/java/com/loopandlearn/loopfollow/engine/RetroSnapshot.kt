@@ -7,6 +7,7 @@ import com.loopandlearn.loopfollow.helpers.UnitSettingsStore
 import com.loopandlearn.loopfollow.helpers.positionalDaysHours
 import com.loopandlearn.loopfollow.info.CarbMetric
 import com.loopandlearn.loopfollow.info.InfoDataSeparator
+import com.loopandlearn.loopfollow.info.InfoManager
 import com.loopandlearn.loopfollow.info.InfoType
 import com.loopandlearn.loopfollow.info.InsulinMetric
 import com.loopandlearn.loopfollow.storage.ObservableValue
@@ -112,11 +113,18 @@ private fun MainEngine.retroRows(date: Double, sample: DeviceStatusHistorySample
         set(InfoType.PUMP, sample.reservoir?.let { cFormat(it, 0) + "U" }, sample.reservoir)
         set(InfoType.AUTOSENS, sample.sensitivityRatio?.let { cFormat(it * 100, 0) + "%" })
         set(InfoType.SMOOTHED_BG, sample.smoothedBG?.let { Localizer.formatQuantity(it) })
+        set(InfoType.INSULIN_ACTIVITY, sample.insulinActivity?.let { InfoManager.insulinActivityText(it) }, sample.insulinActivity)
         set(InfoType.UPDATED, Localizer.formatTimestampToLocalString(sample.date))
         set(InfoType.MIN_MAX, retroMinMax(sample.forecast))
         sample.loopOverride?.let { o ->
             val percent = o.multiplier?.let { cFormat(it * 100, 0) + "%" } ?: "100%"
             set(InfoType.OVERRIDE, "$percent (${Localizer.toDisplayUnits(o.minTarget)}-${Localizer.toDisplayUnits(o.maxTarget)})")
+        }
+    }
+
+    if (Storage.device.value == "Loop") {
+        loopInsulinActivity.lastOrNull { abs(it.date - date) <= LoopInsulinActivity.STEP / 2 }?.let {
+            set(InfoType.INSULIN_ACTIVITY, InfoManager.insulinActivityText(it.value), it.value)
         }
     }
 

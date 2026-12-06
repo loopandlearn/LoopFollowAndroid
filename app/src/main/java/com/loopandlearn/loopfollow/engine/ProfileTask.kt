@@ -50,7 +50,12 @@ fun MainEngine.updateProfile(profileData: NSProfile) {
         LogManager.log(LogManager.Category.NIGHTSCOUT, "Profile document not loaded, its Default entry could not be read")
         return
     }
+    val previousBasalSchedule = profileManager.basalSchedule
     profileManager.loadProfile(profileData)
+    // Gaps between temp basals are filled from the schedule.
+    if (basalData.isNotEmpty() && profileManager.basalSchedule != previousBasalSchedule) {
+        TaskScheduler.rescheduleTask(TaskID.TREATMENTS, System.currentTimeMillis())
+    }
     infoManager.update(InfoType.PROFILE, profileData.defaultProfile)
     Storage.lastProfileName.value = profileData.defaultProfile
 
@@ -117,4 +122,5 @@ fun MainEngine.updateProfile(profileData: NSProfile) {
     basalScheduleData = result
 
     if (Storage.graphBasal.value) updateBasalScheduledGraph()
+    updateLoopInsulinActivity()
 }

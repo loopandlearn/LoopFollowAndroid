@@ -16,11 +16,53 @@ enum class PredictionDisplayType(val displayName: String) {
     @SerialName("lines") LINES("Lines"),
 }
 
-/** Where the device status history curves (IOB, COB, sensitivity ratio) are drawn. */
+/** Where the history curves (IOB, insulin activity, COB, sensitivity ratio) are drawn. */
 @Serializable
 enum class HistoryCurvePlacement(val displayName: String) {
     @SerialName("separate") SEPARATE("Separate Graphs"),
     @SerialName("mainGraph") MAIN_GRAPH("In Main Graph"),
+}
+
+/** The exponential insulin curves Loop offers, with LoopKit's `ExponentialInsulinModelPreset` durations, peaks and delay. */
+@Serializable
+enum class LoopInsulinModel(val displayName: String, actionMinutes: Int, peakMinutes: Int) {
+    @SerialName("rapidActingAdult") RAPID_ACTING_ADULT("Rapid-Acting – Adults", 360, 75),
+    @SerialName("rapidActingChild") RAPID_ACTING_CHILD("Rapid-Acting – Children", 360, 65),
+    @SerialName("fiasp") FIASP("Fiasp", 360, 55),
+    @SerialName("lyumjev") LYUMJEV("Lyumjev", 360, 55),
+    @SerialName("afrezza") AFREZZA("Afrezza", 300, 29),
+    ;
+
+    /** Duration of the curve in seconds, excluding the delay. */
+    val actionDuration: Double = actionMinutes * 60.0
+
+    /** Time of peak activity in seconds, counted from the end of the delay. */
+    val peakActivity: Double = peakMinutes * 60.0
+
+    val delay: Double get() = 10 * 60.0
+
+    /** Seconds from delivery until a dose has no effect left. */
+    val effectDuration: Double get() = actionDuration + delay
+
+    private val tau = peakActivity * (1 - peakActivity / actionDuration) / (1 - 2 * peakActivity / actionDuration)
+    private val a = 2 * tau / actionDuration
+    private val s = 1 / (1 - a + (1 + a) * kotlin.math.exp(-actionDuration / tau))
+
+    /** Fraction of a dose still to act, [time] seconds after delivery (insulin on board). */
+    fun percentEffectRemaining(time: Double): Double {
+        val t = time - delay
+        if (t <= 0) return 1.0
+        if (t >= actionDuration) return 0.0
+        val td = actionDuration
+        return 1 - s * (1 - a) * ((t * t / (tau * td * (1 - a)) - t / tau - 1) * kotlin.math.exp(-t / tau) + 1)
+    }
+
+    /** Fraction of a dose acting per hour, [time] seconds after delivery: the rate at which [percentEffectRemaining] falls. */
+    fun activity(time: Double): Double {
+        val t = time - delay
+        if (t <= 0 || t >= actionDuration) return 0.0
+        return s / (tau * tau) * t * (1 - t / actionDuration) * kotlin.math.exp(-t / tau) * 3600
+    }
 }
 
 @Serializable

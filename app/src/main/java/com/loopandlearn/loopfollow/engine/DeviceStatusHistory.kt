@@ -39,6 +39,8 @@ import kotlin.math.roundToInt
 data class DeviceStatusHistorySample(
     val date: Double,
     val iob: Double? = null,
+    /** OpenAPS/Trio `iob.activity` in U/h: the insulin acting at that moment, net of the scheduled basal. */
+    val insulinActivity: Double? = null,
     val cob: Double? = null,
     val smoothedBG: Double? = null,
     val isf: Double? = null,
@@ -119,7 +121,8 @@ object DeviceStatusHistoryParser {
             val date = determinationDate ?: createdAt ?: return null
             var sample = DeviceStatusHistorySample(
                 date = date,
-                iob = openAPSIOB(openAPS["iob"]),
+                iob = openAPSIOB(openAPS["iob"], "iob"),
+                insulinActivity = openAPSIOB(openAPS["iob"], "activity")?.let { it * 60 },
                 cob = number(determination["COB"]) ?: reasonValue("COB", str(determination["reason"])),
                 smoothedBG = number(determination["bg"])?.takeIf { it > 0 },
                 isf = number(determination["ISF"])?.takeIf { it > 0 },
@@ -149,9 +152,9 @@ object DeviceStatusHistoryParser {
         return s.copy(uploaderBattery = number(obj(record["uploader"])?.get("battery")))
     }
 
-    private fun openAPSIOB(value: JsonElement?): Double? = when (value) {
-        is JsonObject -> number(value["iob"])
-        is JsonArray -> obj(value.firstOrNull())?.let { number(it["iob"]) }
+    private fun openAPSIOB(value: JsonElement?, key: String): Double? = when (value) {
+        is JsonObject -> number(value[key])
+        is JsonArray -> obj(value.firstOrNull())?.let { number(it[key]) }
         else -> null
     }
 
@@ -244,7 +247,7 @@ data class DeviceStatusHistoryState(
 /** Device status history over the graph window, fetched in pages and cached on disk. */
 object DeviceStatusHistory {
     private const val PAGE_SIZE = 100
-    private const val CACHE_VERSION = 2
+    private const val CACHE_VERSION = 3
 
     @Serializable
     private data class CacheFile(val version: Int, val url: String, val state: DeviceStatusHistoryState)
@@ -273,9 +276,9 @@ object DeviceStatusHistory {
         started = true
         Storage.url.flow.drop(1).onEach { reset() }.launchIn(MainEngine.scope)
         merge(
-            Storage.showIOBGraph.flow, Storage.showCOBGraph.flow, Storage.showSensitivityRatioGraph.flow,
+            Storage.showIOBGraph.flow, Storage.showCOBGraph.flow, Storage.showInsulinActivityGraph.flow, Storage.showSensitivityRatioGraph.flow,
             Storage.showSmoothedBG.flow, Storage.historyCurvePlacement.flow, Storage.downloadDays.flow,
-        ).drop(6).onEach { settingsChanged() }.launchIn(MainEngine.scope)
+        ).drop(7).onEach { settingsChanged() }.launchIn(MainEngine.scope)
         load()
     }
 

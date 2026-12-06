@@ -107,6 +107,9 @@ object MainEngine {
     var basalScheduleData: List<BasalGraphPoint> = emptyList()
     var bolusData: List<BolusGraphPoint> = emptyList()
     var smbData: List<BolusGraphPoint> = emptyList()
+    /** Loop only; see [updateLoopInsulinActivity]. */
+    var loopInsulinActivity: List<LoopInsulinActivity.Point> = emptyList()
+    var insulinForecast: InsulinForecast? = null
     var carbData: List<CarbGraphPoint> = emptyList()
     var overrideGraphData: List<OverrideSpan> = emptyList()
     var tempTargetGraphData: List<TempTargetSpan> = emptyList()
@@ -158,6 +161,12 @@ object MainEngine {
         TaskScheduler.onTick = { com.loopandlearn.loopfollow.service.Watchdog.reschedule(com.loopandlearn.loopfollow.LoopFollowApplication.instance) }
 
         DeviceStatusHistory.start()
+
+        merge(
+            Storage.loopInsulinModel.flow.drop(1).map { },
+            Storage.device.flow.drop(1).map { },
+        ).onEach { updateLoopInsulinActivity() }.launchIn(scope)
+
         scheduleAllTasks()
         scheduleLogCleanupTask()
         NightscoutSocketManager.connectIfNeeded()

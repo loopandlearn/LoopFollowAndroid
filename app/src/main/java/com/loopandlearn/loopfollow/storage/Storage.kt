@@ -129,6 +129,8 @@ object Storage {
     val showIOBGraph = storageValue("showIOBGraph", false)
     val showCOBGraph = storageValue("showCOBGraph", false)
     val showSensitivityRatioGraph = storageValue("showSensitivityRatioGraph", false)
+    val showInsulinActivityGraph = storageValue("showInsulinActivityGraph", false)
+    val loopInsulinModel = storageValue("loopInsulinModel", LoopInsulinModel.RAPID_ACTING_ADULT)
     val showSmoothedBG = storageValue("showSmoothedBG", false)
     val historyCurvePlacement = storageValue("historyCurvePlacement", HistoryCurvePlacement.SEPARATE)
 
