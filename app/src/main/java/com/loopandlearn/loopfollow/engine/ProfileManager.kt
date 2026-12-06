@@ -68,6 +68,13 @@ class NSProfile(val json: JsonObject) {
     val createdAt: String? = json.string("created_at")
     val remoteCommands: List<String>? = json.array("remoteCommands")?.strings()
 
+    /** The fingerprint of each store entry, by name, as the uploader computed it; null when missing or not all strings. */
+    val profileFingerprints: Map<String, String>? = json.obj("profileFingerprints")?.let { obj ->
+        obj.mapValues { (_, v) -> (v as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content }
+            .takeIf { map -> map.values.all { it != null } }
+            ?.mapValues { it.value!! }
+    }
+
     /** The glucose units of a store entry: its own, or the document's. Missing when the Nightscout profile editor saved the document. */
     fun units(store: Store): String = store.units.ifBlank { units }
 
