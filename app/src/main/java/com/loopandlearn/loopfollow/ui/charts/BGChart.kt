@@ -648,8 +648,8 @@ private fun DrawScope.drawChartContent(
         if (!isSmall) {
             // Under the readings, so low BG stays visible above the band.
             for (series in data.historyOverlay) {
-                val color = if (series.isNegative) PINK else historyColor(series.kind, colors)
-                drawSegments(series.points, color, 1.5f, xFor, yFor)
+                val color = if (series.isNegative) historyNegativeColor(series.kind) ?: historyColor(series.kind, colors) else historyColor(series.kind, colors)
+                drawSegments(series.points, color, 1.5f, xFor, yFor, dashed = series.isForecast)
             }
         }
 
@@ -764,20 +764,38 @@ private fun DrawScope.drawChartContent(
 private val PINK = Color(0xFFFF375F)
 private val CYAN = Color(0xFF64D2FF)
 private val INDIGO = Color(0xFF5E5CE6)
+private val TEAL = Color(0xFF40C8E0)
+private val BROWN = Color(0xFFAC8E68)
 
 private fun historyColor(kind: ChartHistory.PaneKind, colors: AppColors): Color = when (kind) {
     ChartHistory.PaneKind.IOB -> INSULIN_COLOR
+    ChartHistory.PaneKind.INSULIN_ACTIVITY -> TEAL
     ChartHistory.PaneKind.COB -> colors.orange
     ChartHistory.PaneKind.SENSITIVITY_RATIO -> INDIGO
 }
 
+/** Color of values below zero, drawn mirrored above the overlay baseline. */
+private fun historyNegativeColor(kind: ChartHistory.PaneKind): Color? = when (kind) {
+    ChartHistory.PaneKind.IOB -> PINK
+    ChartHistory.PaneKind.INSULIN_ACTIVITY -> BROWN
+    ChartHistory.PaneKind.COB, ChartHistory.PaneKind.SENSITIVITY_RATIO -> null
+}
+
 /** A line per joined segment of history points. */
-private fun DrawScope.drawSegments(points: List<ChartHistory.Point>, color: Color, widthDp: Float, xFor: (Double) -> Float, yFor: (Double) -> Float) {
+private fun DrawScope.drawSegments(
+    points: List<ChartHistory.Point>,
+    color: Color,
+    widthDp: Float,
+    xFor: (Double) -> Float,
+    yFor: (Double) -> Float,
+    dashed: Boolean = false,
+) {
+    val effect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())) else null
     for ((_, segment) in points.groupBy { it.segment }) {
         if (segment.size < 2) continue
         val path = Path()
         segment.forEachIndexed { i, p -> if (i == 0) path.moveTo(xFor(p.date), yFor(p.value)) else path.lineTo(xFor(p.date), yFor(p.value)) }
-        drawPath(path, color, style = Stroke(widthDp.dp.toPx()))
+        drawPath(path, color, style = Stroke(widthDp.dp.toPx(), pathEffect = effect))
     }
 }
 
@@ -803,6 +821,7 @@ private fun DrawScope.drawHistoryPane(pane: ChartHistory.Pane, rect: Rect, now: 
         val nowX = xFor(now)
         if (nowX in 0f..rect.right) drawLine(colors.gray.copy(alpha = 0.6f), Offset(nowX, rect.top), Offset(nowX, rect.bottom), 1.dp.toPx())
         drawSegments(pane.points, color, 1.5f, xFor, ::y)
+        drawSegments(pane.forecast, color, 1.5f, xFor, ::y, dashed = true)
     }
     val labelStyle = TextStyle(fontSize = 11.sp, color = colors.secondaryText)
     for (tick in pane.ticks) {

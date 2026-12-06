@@ -26,6 +26,7 @@ enum class InfoType(val displayName: String) {
     IAGE("IAGE"),
     DB_SIZE("DB Size"),
     SMOOTHED_BG("Smoothed BG"),
+    INSULIN_ACTIVITY("Ins. Activity"),
     ;
 
     val defaultVisible: Boolean
@@ -44,6 +45,7 @@ enum class InfoType(val displayName: String) {
             COB -> InfoColorConfig(InfoColorDirection.ABOVE, "g", 0.0..200.0, 1.0, 30.0, 60.0)
             BATTERY, PUMP_BATTERY -> InfoColorConfig(InfoColorDirection.BELOW, "%", 0.0..100.0, 5.0, 30.0, 15.0)
             PUMP -> InfoColorConfig(InfoColorDirection.BELOW, "U", 0.0..50.0, 1.0, 20.0, 10.0)
+            INSULIN_ACTIVITY -> InfoColorConfig(InfoColorDirection.ABOVE, "U/h", 0.0..10.0, 0.1, 2.0, 4.0)
             TDD -> InfoColorConfig(InfoColorDirection.ABOVE, "U", 0.0..200.0, 1.0, 60.0, 80.0)
             REC_BOLUS -> InfoColorConfig(InfoColorDirection.ABOVE, "U", 0.0..20.0, 0.1, 1.0, 2.0)
             CARBS_TODAY -> InfoColorConfig(InfoColorDirection.ABOVE, "g", 0.0..500.0, 5.0, 150.0, 250.0)

@@ -53,6 +53,7 @@ import com.loopandlearn.loopfollow.storage.BackgroundRefreshType
 import com.loopandlearn.loopfollow.storage.GlucoseConversion
 import com.loopandlearn.loopfollow.storage.GlucoseDisplayUnit
 import com.loopandlearn.loopfollow.storage.HistoryCurvePlacement
+import com.loopandlearn.loopfollow.storage.LoopInsulinModel
 import com.loopandlearn.loopfollow.storage.PredictionDisplayType
 import com.loopandlearn.loopfollow.storage.Storage
 import com.loopandlearn.loopfollow.storage.StorageValue
@@ -220,6 +221,7 @@ fun GraphSettingsScreen(onBack: () -> Unit) {
     val iob = Storage.showIOBGraph.state()
     val cob = Storage.showCOBGraph.state()
     val sens = Storage.showSensitivityRatioGraph.state()
+    val activity = Storage.showInsulinActivityGraph.state()
     DisposableEffect(Unit) { onDispose { applyGraphSettings() } }
 
     NavScreen("Graph Settings", onBack = onBack) {
@@ -251,17 +253,29 @@ fun GraphSettingsScreen(onBack: () -> Unit) {
                     FormDivider()
                     StoredToggle("Treatments on Small Graph", Storage.smallGraphTreatments)
                 }
-                formSection(header = "History Graphs") {
+                formSection(
+                    header = "History Graphs",
+                    footer = if (device == "Loop") {
+                        "Loop does not upload insulin activity. LoopFollow computes it from the boluses and temp basals in Nightscout with this insulin model, so choose the model selected in Loop."
+                    } else {
+                        null
+                    },
+                ) {
                     StoredToggle("Show IOB Graph", Storage.showIOBGraph)
                     FormDivider()
                     StoredToggle("Show COB Graph", Storage.showCOBGraph)
-                    if (device != "Loop") {
+                    FormDivider()
+                    StoredToggle("Show Insulin Activity Graph", Storage.showInsulinActivityGraph)
+                    if (device == "Loop") {
+                        FormDivider()
+                        MenuPickerRow("Insulin Model", Storage.loopInsulinModel.state(), LoopInsulinModel.entries, { it.displayName }) { Storage.loopInsulinModel.value = it }
+                    } else {
                         FormDivider()
                         StoredToggle("Show Smoothed BG", Storage.showSmoothedBG)
                         FormDivider()
                         StoredToggle("Show Sensitivity Ratio Graph", Storage.showSensitivityRatioGraph)
                     }
-                    if (iob || cob || sens) {
+                    if (iob || cob || sens || activity) {
                         FormDivider()
                         MenuPickerRow("Curve Placement", Storage.historyCurvePlacement.state(), HistoryCurvePlacement.entries, { it.displayName }) { Storage.historyCurvePlacement.value = it }
                     }

@@ -263,6 +263,7 @@ fun MainEngine.updateTreatments(entries: List<JsonObject>, site: TreatmentsSite)
         updateCGMSensorState()
     }
     processCage(pumpSiteChange)
+    updateLoopInsulinActivity()
 }
 
 private fun MainEngine.timestampPoints(entries: List<JsonObject>): List<TimestampPoint> {
@@ -302,31 +303,8 @@ fun MainEngine.processNSBasals(entries: List<JsonObject>, suspensions: List<Clos
             val priorDateTimeStamp = dateOf(priorEntry)
             if (priorDateTimeStamp != null) {
                 val priorDuration = priorEntry.double("duration") ?: 0.0
-                if (dateTimeStamp - priorDateTimeStamp > priorDuration * 60 + 15) {
-                    var scheduled = 0.0
-                    var midGap = false
-                    var midGapTime = 0.0
-                    var midGapValue = 0.0
-                    for (b in basalScheduleData.indices) {
-                        val priorEnd = priorDateTimeStamp + priorDuration * 60
-                        if (priorEnd >= basalScheduleData[b].date) {
-                            scheduled = basalScheduleData[b].basalRate
-                            if (b < basalScheduleData.size - 1 && dateTimeStamp > basalScheduleData[b + 1].date) {
-                                midGap = true
-                                midGapTime = basalScheduleData[b + 1].date
-                                midGapValue = basalScheduleData[b + 1].basalRate
-                            }
-                        }
-                    }
-                    result.add(BasalGraphPoint(scheduled, priorDateTimeStamp + priorDuration * 60))
-                    if (midGap) {
-                        result.add(BasalGraphPoint(scheduled, midGapTime))
-                        result.add(BasalGraphPoint(midGapValue, midGapTime))
-                        result.add(BasalGraphPoint(midGapValue, dateTimeStamp))
-                    } else {
-                        result.add(BasalGraphPoint(scheduled, dateTimeStamp))
-                    }
-                }
+                val priorEnd = priorDateTimeStamp + priorDuration * 60
+                if (dateTimeStamp - priorEnd > 15) appendScheduledBasal(result, priorEnd, dateTimeStamp)
             }
         }
 
@@ -354,18 +332,8 @@ fun MainEngine.processNSBasals(entries: List<JsonObject>, suspensions: List<Clos
     // If the last basal ended before now, fill up to now with the scheduled basal.
     if (lastEndDot <= nowSeconds()) {
         val now = nowSeconds()
-        val tailStart = maxOf(lastEndDot, DateTimeUtils.nHoursAgo(24 * Storage.downloadDays.value))
-        val tailEnd = now + 60 * 10
-
         latestBasal = Localizer.formatToLocalizedString(profileManager.basalRate(System.currentTimeMillis()) ?: 0.0, 2, 0)
-
-        var segments = profileManager.scheduledBasalSegments(tailStart, tailEnd)
-        if (segments.isEmpty()) segments = listOf(ProfileManager.BasalSegment(tailStart, 0.0))
-        for ((index, segment) in segments.withIndex()) {
-            val segmentEnd = if (index < segments.size - 1) segments[index + 1].start else tailEnd
-            result.add(BasalGraphPoint(segment.rate, segment.start))
-            result.add(BasalGraphPoint(segment.rate, segmentEnd))
-        }
+        appendScheduledBasal(result, maxOf(lastEndDot, DateTimeUtils.nHoursAgo(24 * Storage.downloadDays.value)), now + 60 * 10)
     }
 
     basalData = PumpSuspension.applying(suspensions, result)
@@ -381,6 +349,18 @@ fun MainEngine.processNSBasals(entries: List<JsonObject>, suspensions: List<Clos
     }
     infoManager.update(InfoType.BASAL, latestBasal)
     Storage.lastBasal.value = latestBasal
+}
+
+/** Appends the scheduled basal from [start] to [end] as rate steps, split at each schedule entry in between. */
+private fun MainEngine.appendScheduledBasal(result: MutableList<BasalGraphPoint>, start: Double, end: Double) {
+    if (end <= start) return
+    var segments = profileManager.scheduledBasalSegments(start, end)
+    if (segments.isEmpty()) segments = listOf(ProfileManager.BasalSegment(start, 0.0))
+    for ((index, segment) in segments.withIndex()) {
+        val segmentEnd = if (index < segments.size - 1) segments[index + 1].start else end
+        result.add(BasalGraphPoint(segment.rate, segment.start))
+        result.add(BasalGraphPoint(segment.rate, segmentEnd))
+    }
 }
 
 private fun MainEngine.bolusPoints(entries: List<JsonObject>): List<BolusGraphPoint> {

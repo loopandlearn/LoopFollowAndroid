@@ -34,6 +34,13 @@ class CarbMetric(value: Double) : Metric(value, 0, 0) {
 }
 
 class InfoManager {
+    companion object {
+        fun insulinActivityText(value: Double): String {
+            val rounded = kotlin.math.sign(value) * kotlin.math.floor(kotlin.math.abs(value) * 10 + 0.5) / 10
+            return Localizer.formatToLocalizedString(if (rounded == 0.0) 0.0 else rounded, 1, 0) + "U/h"
+        }
+    }
+
     private val state = MutableStateFlow(InfoType.entries.map { InfoData(it) })
     val tableData: StateFlow<List<InfoData>> = state.asStateFlow()
 
@@ -57,6 +64,9 @@ class InfoManager {
             update(type, first)
         }
     }
+
+    /** Insulin activity in U/h. */
+    fun updateInsulinActivity(value: Double) = update(InfoType.INSULIN_ACTIVITY, insulinActivityText(value), value)
 
     fun update(type: InfoType, value: Double, maxFractionDigits: Int = 1, minFractionDigits: Int = 0) {
         update(type, Localizer.formatToLocalizedString(value, maxFractionDigits, minFractionDigits), value)
