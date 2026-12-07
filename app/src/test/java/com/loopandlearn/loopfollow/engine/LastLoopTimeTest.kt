@@ -122,4 +122,46 @@ class LastLoopTimeTest {
         }
         assertNull(LastLoopTime.resolve(status))
     }
+
+    private val now = NightscoutUtils.parseISO("2026-12-03T10:40:00Z")!!
+
+    private fun treatment(eventType: String, at: String, enteredBy: String = "Trio", automatic: Boolean? = null): JsonObject =
+        buildJsonObject {
+            put("eventType", eventType)
+            put("created_at", at)
+            put("enteredBy", enteredBy)
+            if (automatic != null) put("automatic", automatic)
+        }
+
+    @Test fun theNewestTrioTempBasalOrSmbIsThePumpDeliveryTime() {
+        val treatments = listOf(
+            treatment("Temp Basal", "2026-12-03T10:20:00.000Z"),
+            treatment("SMB", "2026-12-03T10:35:00.000Z"),
+            treatment("Temp Basal", "2026-12-03T10:30:00.000Z"),
+        )
+        assertEquals(seconds("2026-12-03T10:35:00.000Z"), LastLoopTime.trioPumpDelivery(treatments, now)!!, 0.0)
+    }
+
+    @Test fun automaticBolusesCountManualBolusesDoNot() {
+        val automatic = listOf(treatment("Correction Bolus", "2026-12-03T10:35:00.000Z", automatic = true))
+        assertEquals(seconds("2026-12-03T10:35:00.000Z"), LastLoopTime.trioPumpDelivery(automatic, now)!!, 0.0)
+        assertNull(LastLoopTime.trioPumpDelivery(listOf(treatment("Bolus", "2026-12-03T10:35:00.000Z")), now))
+    }
+
+    @Test fun treatmentsFromOtherUploadersAndOtherEventTypesDoNotCount() {
+        val treatments = listOf(
+            treatment("Temp Basal", "2026-12-03T10:35:00.000Z", enteredBy = "loop://iPhone"),
+            treatment("Profile Switch", "2026-12-03T10:36:00.000Z"),
+            treatment("Carb Correction", "2026-12-03T10:37:00.000Z"),
+        )
+        assertNull(LastLoopTime.trioPumpDelivery(treatments, now))
+    }
+
+    @Test fun treatmentsDatedInTheFutureDoNotCount() {
+        val treatments = listOf(
+            treatment("Temp Basal", "2026-12-03T10:30:00.000Z"),
+            treatment("Temp Basal", "2161-05-04T23:10:26.570Z"),
+        )
+        assertEquals(seconds("2026-12-03T10:30:00.000Z"), LastLoopTime.trioPumpDelivery(treatments, now)!!, 0.0)
+    }
 }
