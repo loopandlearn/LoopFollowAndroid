@@ -264,6 +264,17 @@ fun MainEngine.updateTreatments(entries: List<JsonObject>, site: TreatmentsSite)
     }
     processCage(pumpSiteChange)
     updateLoopInsulinActivity()
+    updateTrioLoopTime(unique)
+}
+
+/** Moves the last loop time up to Trio's newest pump delivery, see [LastLoopTime]. */
+private fun MainEngine.updateTrioLoopTime(treatments: List<JsonObject>) {
+    if (Storage.device.value != "Trio") return
+    val deliveryTime = LastLoopTime.trioPumpDelivery(treatments, nowSeconds()) ?: return
+    if (deliveryTime <= (Observable.alertLastLoopTime.value ?: 0.0)) return
+    Observable.alertLastLoopTime.value = deliveryTime
+    Storage.lastLoopTime.value = deliveryTime
+    evaluateNotLooping()
 }
 
 private fun MainEngine.timestampPoints(entries: List<JsonObject>): List<TimestampPoint> {
