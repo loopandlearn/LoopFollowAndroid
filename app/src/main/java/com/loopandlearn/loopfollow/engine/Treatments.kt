@@ -272,9 +272,12 @@ private fun MainEngine.updateTrioLoopTime(treatments: List<JsonObject>) {
     if (Storage.device.value != "Trio") return
     val deliveryTime = LastLoopTime.trioPumpDelivery(treatments, nowSeconds()) ?: return
     if (deliveryTime <= (Observable.alertLastLoopTime.value ?: 0.0)) return
+    val wasNotLooping = Observable.isNotLooping.value
     Observable.alertLastLoopTime.value = deliveryTime
     Storage.lastLoopTime.value = deliveryTime
     evaluateNotLooping()
+    // The device status update rewrites the loop status text that Not Looping replaced.
+    if (wasNotLooping && !Observable.isNotLooping.value) TaskScheduler.rescheduleTaskIn(TaskID.DEVICE_STATUS, 0.0)
 }
 
 private fun MainEngine.timestampPoints(entries: List<JsonObject>): List<TimestampPoint> {
