@@ -167,6 +167,7 @@ fun MainTabView() {
 
     val stacks = remember { HashMap<Int, NavStack>() }
     fun stackFor(index: Int) = stacks.getOrPut(index) { NavStack() }
+    val menuSearchText = remember { mutableStateOf("") }
 
     val currentStack = stackFor(selectedTab)
     BackHandler(enabled = currentStack.canPop) { currentStack.pop() }
@@ -183,7 +184,7 @@ fun MainTabView() {
             if (selectedTab < orderedItems.size && selectedTab < 4) {
                 TabRoot(orderedItems[selectedTab], stackFor(selectedTab))
             } else {
-                MenuRoot(stackFor(4))
+                MenuRoot(stackFor(4), menuSearchText)
             }
         }
         NavigationBar(containerColor = if (colors.isDark) Color(0xFF121212) else Color(0xFFF7F7F7)) {

@@ -87,6 +87,11 @@ Each entry: **title**: what differs and why. Code: Android location. iOS: the co
 
 - **BG and info table widths**: the BG block takes at least 55% of the row and the info table the rest, up to 250 dp, so the BG reading stays large on narrow phones and with larger text. iOS gives the table 160 to 250 points and the BG view the remaining width. Code: `ui/home/HomeScreen.kt` (`BGAndInfoRow`). iOS: `ViewControllers/MainHomeView.swift`.
 
+## Menu search
+
+- **Search field**: an always-visible field under the Menu title with a clear button; iOS uses `.searchable`, which also has Cancel. Code: `ui/menu/MenuScreen.kt`. iOS: `ViewControllers/MoreMenuView.swift`.
+- **What it finds**: the settings titles and keywords follow the Android screens: no LF Hub, APN, Calendar or Contact pages, and Android-only settings (App Icon, Battery Optimization, alarm permissions, Allow Commands from the Watch, the history graphs) are included. Live Activity keywords are "lock screen" and "status bar" where iOS has "dynamic island". Code: `ui/settings/SettingsPages.kt`. iOS: `Settings/SettingsMenuView.swift` (`SettingsRoute.leaves`).
+
 ## Watch (Wear OS)
 
 The watch app is the `wear` module, built and signed with the phone app (same application ID and version, which the Wear OS Data Layer requires). Shared protocol and remote-command code is in `watchshared`.

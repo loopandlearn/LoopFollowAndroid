@@ -8,6 +8,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.composed
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -43,6 +51,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -119,15 +128,13 @@ private fun menuSearchItems(nightscoutConfigured: Boolean): List<MenuSearchItem>
     }
 }
 
-/** The Menu search text. It lives outside the screen, so it is still there after returning from a result. */
-private val menuSearchText = mutableStateOf("")
-
+/** [searchText] is held with the tab stacks, so it is still there after returning from a result. */
 @Composable
-fun MenuScreen(nav: NavStack) {
+fun MenuScreen(nav: NavStack, searchText: MutableState<String>) {
     val colors = LocalAppColors.current
     val context = LocalContext.current
     var noLogs by remember { mutableStateOf(false) }
-    var searchText by menuSearchText
+    var searchText by searchText
     val url by Storage.url.flow.collectAsStateWithLifecycle()
     val query = searchText.trim()
 
@@ -154,7 +161,7 @@ fun MenuScreen(nav: NavStack) {
             if (results.isEmpty()) {
                 NoResults(query)
             } else {
-                FormList {
+                FormList(Modifier.keyboardPadding()) {
                     formSection {
                         results.forEachIndexed { index, item ->
                             if (index > 0) FormDivider()
@@ -290,4 +297,18 @@ private fun NoResults(query: String) {
         Text("No Results", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = colors.primaryText)
         Text("No matches for “$query”.", fontSize = 15.sp, color = colors.secondaryText, textAlign = TextAlign.Center)
     }
+}
+
+/**
+ * Bottom padding for the part of the keyboard that covers this element. The tab bar sits between the Menu and
+ * the bottom of the window, so the full keyboard height would leave a gap above the keyboard.
+ */
+private fun Modifier.keyboardPadding(): Modifier = composed {
+    val density = LocalDensity.current
+    val view = LocalView.current
+    val keyboard = WindowInsets.ime.getBottom(density)
+    var belowElement by remember { mutableIntStateOf(0) }
+    this
+        .onGloballyPositioned { belowElement = view.height - it.boundsInWindow().bottom.toInt() }
+        .padding(bottom = with(density) { maxOf(0, keyboard - belowElement).toDp() })
 }

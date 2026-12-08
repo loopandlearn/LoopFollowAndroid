@@ -16,6 +16,7 @@ import androidx.compose.material.icons.outlined.ViewWeek
 import androidx.compose.material.icons.outlined.WifiTethering
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.loopandlearn.loopfollow.info.InfoType
+import com.loopandlearn.loopfollow.liveactivity.LiveUpdate
 import com.loopandlearn.loopfollow.ui.Route
 
 enum class SettingsSection(val title: String) {
@@ -67,6 +68,10 @@ enum class SettingsPage(val title: String, val icon: ImageVector, val keywords: 
         }
 
     /**
+     * ANDROID-DEVIATION: titles and keywords follow the Android screens, which have no LF Hub, APN, Calendar or
+     * Contact pages and have some settings of their own (App Icon, Battery Optimization, alarm permissions,
+     * the watch toggle, the history graphs).
+     *
      * The settings inside this screen, so Menu search can find a setting (e.g. "Graph Basal") and open the
      * screen that holds it. Titles follow the row or section titles in each screen.
      */
@@ -135,16 +140,19 @@ enum class SettingsPage(val title: String, val icon: ImageVector, val keywords: 
             BACKGROUND_REFRESH -> listOf(
                 SettingsLeaf("Background Refresh Mode", listOf("background service")),
                 SettingsLeaf("Battery Optimization", listOf("battery", "unrestricted")),
+                SettingsLeaf("Alarm Notifications", listOf("notifications", "permission")),
+                SettingsLeaf("Full-screen alerts", listOf("full screen", "lock screen", "permission")),
             )
             IMPORT_EXPORT -> listOf(
                 SettingsLeaf("Scan QR Code to Import Settings", listOf("qr")),
                 SettingsLeaf("Export Settings To QR Code", listOf("qr")),
             )
-            LIVE_ACTIVITY -> listOf(
-                SettingsLeaf("Enable Live Activity"),
-                SettingsLeaf("Show in Status Bar"),
-                SettingsLeaf("Grid Slots"),
-            )
+            LIVE_ACTIVITY -> buildList {
+                add(SettingsLeaf("Enable Live Activity"))
+                add(SettingsLeaf("Restart Live Activity"))
+                if (LiveUpdate.supported) add(SettingsLeaf("Show in Status Bar"))
+                add(SettingsLeaf("Grid Slots"))
+            }
             REMOTE -> listOf(
                 SettingsLeaf("Loop Remote Control"),
                 SettingsLeaf("Trio Remote Control", listOf("trc")),
@@ -155,6 +163,8 @@ enum class SettingsPage(val title: String, val icon: ImageVector, val keywords: 
                 SettingsLeaf("Allow Commands from the Watch", listOf("watch")),
                 SettingsLeaf("Shared Secret"),
                 SettingsLeaf("APNS Key ID", listOf("apns")),
+                SettingsLeaf("APNS Key", listOf("apns", "p8")),
+                SettingsLeaf("QR Code URL", listOf("qr")),
             )
             ALARMS -> listOf(
                 SettingsLeaf("All Alerts Snoozed", listOf("snooze all")),
