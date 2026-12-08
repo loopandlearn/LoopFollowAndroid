@@ -20,7 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.ScalingLazyListAnchorType
-import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
+import androidx.wear.compose.foundation.lazy.ScalingLazyListState
 import androidx.wear.compose.material.Text
 import com.loopandlearn.loopfollow.watch.WatchDataSource
 import com.loopandlearn.loopfollow.watch.WatchState
@@ -75,12 +75,13 @@ private fun androidx.compose.foundation.layout.RowScope.StatValue(title: String,
 }
 
 /** The phone's info table: the same rows, order and threshold coloring. */
+/** The info rows. The home pager owns [listState] and scrolls it with the crown before paging. */
 @Composable
-fun InfoPage(state: WatchState) {
-    val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
+fun InfoPage(state: WatchState, listState: ScalingLazyListState) {
     ScalingLazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
+        rotaryScrollableBehavior = null,
         autoCentering = null,
         anchorType = ScalingLazyListAnchorType.ItemStart,
         contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 14.dp, end = 20.dp, top = 24.dp, bottom = 32.dp),

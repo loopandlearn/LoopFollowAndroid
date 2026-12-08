@@ -1,6 +1,8 @@
 package com.loopandlearn.loopfollow.wear.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,15 +17,23 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.rotary.onRotaryScrollEvent
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.wear.compose.foundation.HierarchicalFocusCoordinator
+import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
+import androidx.wear.compose.foundation.rememberActiveFocusRequester
 import androidx.wear.compose.material.Icon
 import androidx.wear.compose.material.MaterialTheme
 import androidx.wear.compose.material.Text
@@ -31,7 +41,11 @@ import androidx.wear.compose.navigation.SwipeDismissableNavHost
 import androidx.wear.compose.navigation.composable
 import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
 import com.loopandlearn.loopfollow.watch.WatchState
+import com.loopandlearn.loopfollow.wear.Haptics
+import com.loopandlearn.loopfollow.wear.Rotary
 import com.loopandlearn.loopfollow.wear.WatchSession
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 /** Screens pushed on the main navigation stack. */
 object WatchRoute {
@@ -93,7 +107,10 @@ private fun RemoteGate(state: WatchState, content: @Composable (com.loopandlearn
     }
 }
 
-/** The watch pages, paged vertically like the phone's own order: BG, chart, snooze, statistics, info. */
+/**
+ * The watch pages, paged vertically like the phone's own order: BG, chart, snooze, statistics, info.
+ * The crown pages too, as on the Apple Watch: on the info page it scrolls the rows first and pages at their ends.
+ */
 @Composable
 private fun HomePager(state: WatchState, navigator: WatchNavigator) {
     val pages = buildList {
@@ -104,17 +121,49 @@ private fun HomePager(state: WatchState, navigator: WatchNavigator) {
         add("info")
     }
     val pager = rememberPagerState { pages.size }
-    Box(Modifier.fillMaxSize()) {
+    val infoList = rememberScalingLazyListState(initialCenterItemIndex = 0)
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val focus = rememberActiveFocusRequester()
+    // A twelfth of a turn moves one page.
+    val pagePixels = remember { (Rotary.fullTurnPixels(context) ?: 640f) / 12 }
+    var accumulator by remember { mutableFloatStateOf(0f) }
+
+    fun onCrown(pixels: Float): Boolean {
+        val forward = pixels > 0
+        if (pages.getOrNull(pager.currentPage) == "info" && (if (forward) infoList.canScrollForward else infoList.canScrollBackward)) {
+            accumulator = 0f
+            scope.launch { infoList.scrollBy(pixels) }
+            return true
+        }
+        // Turns that arrive while a page is still sliding in are dropped, so one flick moves one page.
+        if (pager.isScrollInProgress) return true
+        if (accumulator != 0f && (accumulator > 0) != forward) accumulator = 0f
+        accumulator += pixels
+        if (abs(accumulator) < pagePixels) return true
+        accumulator = 0f
+        val target = (pager.currentPage + if (forward) 1 else -1).coerceIn(0, pages.size - 1)
+        if (target != pager.currentPage) {
+            Haptics.tick(context)
+            scope.launch { pager.animateScrollToPage(target) }
+        }
+        return true
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .onRotaryScrollEvent { onCrown(it.verticalScrollPixels) }
+            .focusRequester(focus)
+            .focusable(),
+    ) {
         VerticalPager(state = pager, modifier = Modifier.fillMaxSize()) { page ->
-            // Only the page on screen takes the crown.
-            HierarchicalFocusCoordinator(requiresFocus = { pager.currentPage == page }) {
-                when (pages[page]) {
-                    "glucose" -> GlucosePage(state, navigator)
-                    "chart" -> ChartPage(state, navigator)
-                    "snooze" -> SnoozePage(state, navigator)
-                    "stats" -> state.stats?.let { StatsPage(state, it) }
-                    "info" -> InfoPage(state)
-                }
+            when (pages[page]) {
+                "glucose" -> GlucosePage(state, navigator)
+                "chart" -> ChartPage(state, navigator)
+                "snooze" -> SnoozePage(state, navigator)
+                "stats" -> state.stats?.let { StatsPage(state, it) }
+                "info" -> InfoPage(state, infoList)
             }
         }
         VerticalPageIndicator(pages.size, pager.currentPage, Modifier.align(Alignment.CenterEnd))
