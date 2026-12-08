@@ -18,6 +18,7 @@ import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -128,16 +129,20 @@ private fun HomePager(state: WatchState, navigator: WatchNavigator) {
     // A twelfth of a turn moves one page.
     val pagePixels = remember { (Rotary.fullTurnPixels(context) ?: 640f) / 12 }
     var accumulator by remember { mutableFloatStateOf(0f) }
+    var lastTurnAt by remember { mutableLongStateOf(0L) }
 
-    fun onCrown(pixels: Float): Boolean {
+    fun onCrown(pixels: Float, uptimeMillis: Long): Boolean {
+        // Turns that arrive while a page is still sliding in are dropped, so one flick moves one page.
+        if (pager.isScrollInProgress) return true
         val forward = pixels > 0
+        // Small turns add up only within one gesture, so a brushed crown does not page later.
+        if (uptimeMillis - lastTurnAt > 500) accumulator = 0f
+        lastTurnAt = uptimeMillis
         if (pages.getOrNull(pager.currentPage) == "info" && (if (forward) infoList.canScrollForward else infoList.canScrollBackward)) {
             accumulator = 0f
             scope.launch { infoList.scrollBy(pixels) }
             return true
         }
-        // Turns that arrive while a page is still sliding in are dropped, so one flick moves one page.
-        if (pager.isScrollInProgress) return true
         if (accumulator != 0f && (accumulator > 0) != forward) accumulator = 0f
         accumulator += pixels
         if (abs(accumulator) < pagePixels) return true
@@ -153,7 +158,7 @@ private fun HomePager(state: WatchState, navigator: WatchNavigator) {
     Box(
         Modifier
             .fillMaxSize()
-            .onRotaryScrollEvent { onCrown(it.verticalScrollPixels) }
+            .onRotaryScrollEvent { onCrown(it.verticalScrollPixels, it.uptimeMillis) }
             .focusRequester(focus)
             .focusable(),
     ) {

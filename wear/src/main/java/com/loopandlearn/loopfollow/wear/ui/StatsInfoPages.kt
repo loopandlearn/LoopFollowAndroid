@@ -74,8 +74,10 @@ private fun androidx.compose.foundation.layout.RowScope.StatValue(title: String,
     }
 }
 
-/** The phone's info table: the same rows, order and threshold coloring. */
-/** The info rows. The home pager owns [listState] and scrolls it with the crown before paging. */
+/**
+ * The phone's info table: the same rows, order and threshold coloring.
+ * The home pager owns [listState] and scrolls it with the crown before paging.
+ */
 @Composable
 fun InfoPage(state: WatchState, listState: ScalingLazyListState) {
     ScalingLazyColumn(
