@@ -215,6 +215,8 @@ object MainEngine {
         ).onEach {
             Observable.trioRunningTemp.value = null
             Observable.trioIdleCycle.value = null
+            Observable.trioEnactedTime.value = null
+            Observable.trioTempRequest.value = null
         }.launchIn(scope)
 
         merge(Storage.shareUserName.flow, Storage.sharePassword.flow, Storage.shareServer.flow)

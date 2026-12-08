@@ -6,7 +6,9 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LastLoopTimeTest {
@@ -252,10 +254,65 @@ class LastLoopTimeTest {
     @Test fun anIdleCycleCountsOnlyWhileTheTempIsPlannedToRun() {
         val temp = seconds("2026-12-03T10:00:00.000Z")..seconds("2026-12-03T10:30:00.000Z")
         val during = seconds("2026-12-03T10:20:00.000Z")
-        assertEquals(during, LastLoopTime.trioCycleDuringTemp(during, temp)!!, 0.0)
-        assertNull(LastLoopTime.trioCycleDuringTemp(seconds("2026-12-03T10:30:00.000Z"), temp))
-        assertNull(LastLoopTime.trioCycleDuringTemp(seconds("2026-12-03T09:59:00.000Z"), temp))
-        assertNull(LastLoopTime.trioCycleDuringTemp(during, null))
-        assertNull(LastLoopTime.trioCycleDuringTemp(null, temp))
+        val enacted = seconds("2026-12-03T10:00:04.000Z")
+        fun cycle(idle: Double?, span: ClosedFloatingPointRange<Double>?) = LastLoopTime.trioCycleDuringTemp(idle, span, enacted, null)
+        assertEquals(during, cycle(during, temp)!!, 0.0)
+        assertNull(cycle(seconds("2026-12-03T10:30:00.000Z"), temp))
+        assertNull(cycle(seconds("2026-12-03T09:59:00.000Z"), temp))
+        assertNull(cycle(during, null))
+        assertNull(cycle(null, temp))
+    }
+
+    private fun suggestionStatus(deliverAt: String?, timestamp: String?, duration: Double, device: String = "Trio"): JsonObject =
+        buildJsonObject {
+            put("device", device)
+            putJsonObject("openaps") {
+                putJsonObject("suggested") {
+                    if (deliverAt != null) put("deliverAt", deliverAt)
+                    if (timestamp != null) put("timestamp", timestamp)
+                    put("duration", duration)
+                }
+            }
+        }
+
+    @Test fun aTrioDeterminationThatAsksForATempBasalGivesItsTime() {
+        assertEquals(seconds(suggestedAt), LastLoopTime.trioTempRequest(suggestionStatus(suggestedAt, uploadedAt, 30.0))!!, 0.0)
+        assertEquals(seconds(suggestedAt), LastLoopTime.trioTempRequest(suggestionStatus(null, suggestedAt, 30.0))!!, 0.0)
+        assertNull(LastLoopTime.trioTempRequest(suggestionStatus(suggestedAt, null, 0.0)))
+        assertNull(LastLoopTime.trioTempRequest(suggestionStatus(suggestedAt, null, 30.0, device = "openaps://iPhone")))
+    }
+
+    @Test fun trioEnactedTimeUnlessThePumpMissedTheEnact() {
+        assertEquals(seconds(enactedAt), LastLoopTime.trioEnactedTime(idleStatus())!!, 0.0)
+        assertNull(LastLoopTime.trioEnactedTime(idleStatus(received = false)))
+        assertNull(LastLoopTime.trioEnactedTime(suggestionStatus(suggestedAt, null, 30.0)))
+    }
+
+    @Test fun trioSetTheTempWhenItEnactedSinceItsStartOrTheTempFollowedARequest() {
+        val start = seconds("2026-12-03T10:00:00.000Z")
+        assertTrue(LastLoopTime.trioSetTemp(start, start, null))
+        assertFalse(LastLoopTime.trioSetTemp(start, start - 1, null))
+        assertTrue(LastLoopTime.trioSetTemp(start, start - 600, start - 2))
+        assertTrue(LastLoopTime.trioSetTemp(start, null, start - 15))
+        assertFalse(LastLoopTime.trioSetTemp(start, null, start - 16))
+        assertFalse(LastLoopTime.trioSetTemp(start, null, start + 1))
+        assertFalse(LastLoopTime.trioSetTemp(start, null, null))
+    }
+
+    @Test fun idleCyclesDuringATempBasalSetByHandDoNotCount() {
+        val temp = seconds("2026-12-03T10:00:00.000Z")..seconds("2026-12-03T11:00:00.000Z")
+        val during = seconds("2026-12-03T10:20:00.000Z")
+        val enactedBefore = seconds("2026-12-03T09:55:03.000Z")
+        assertNull(LastLoopTime.trioCycleDuringTemp(during, temp, enactedBefore, null))
+        assertNull(LastLoopTime.trioCycleDuringTemp(during, temp, enactedBefore, enactedBefore))
+    }
+
+    @Test fun idleCyclesCountAfterATempThatFollowedARequestWhoseEnactNeverReachedNightscout() {
+        val start = seconds("2026-12-03T10:00:00.000Z")
+        val temp = start..(start + 3600)
+        for (minutes in 5..30 step 5) {
+            val idle = start + minutes * 60
+            assertEquals(idle, LastLoopTime.trioCycleDuringTemp(idle, temp, start - 600, start - 1)!!, 0.0)
+        }
     }
 }
