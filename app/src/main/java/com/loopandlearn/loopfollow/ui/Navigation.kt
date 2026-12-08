@@ -133,8 +133,8 @@ fun TabRoot(item: TabItem, nav: NavStack) {
 }
 
 @Composable
-fun MenuRoot(nav: NavStack) {
-    StackHost(nav) { MenuScreen(nav) }
+fun MenuRoot(nav: NavStack, searchText: androidx.compose.runtime.MutableState<String>) {
+    StackHost(nav) { MenuScreen(nav, searchText) }
 }
 
 @Composable
