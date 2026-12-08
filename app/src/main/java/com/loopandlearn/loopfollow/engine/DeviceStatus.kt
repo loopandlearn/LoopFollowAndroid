@@ -131,7 +131,7 @@ fun MainEngine.updateDeviceStatusDisplay(jsonDeviceStatus: List<JsonObject>) {
 
     Observable.previousAlertLastLoopTime.value = Observable.alertLastLoopTime.value
 
-    Observable.trioIdleCycle.value = LastLoopTime.trioIdleCycle(lastDeviceStatus)
+    Observable.trioIdleCycle.value = LastLoopTime.trioIdleCycle(lastDeviceStatus, nowSeconds())
     val loopTime = listOfNotNull(
         LastLoopTime.resolve(lastDeviceStatus),
         LastLoopTime.trioCycleDuringTemp(Observable.trioIdleCycle.value, Observable.trioRunningTemp.value),

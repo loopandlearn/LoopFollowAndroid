@@ -209,22 +209,44 @@ class LastLoopTimeTest {
         }
     }
 
+    private fun idleCycle(status: JsonObject, at: Double = now): Double? = LastLoopTime.trioIdleCycle(status, at)
+
     @Test fun aTrioDeterminationThatKeepsTheTempIsAnIdleCycle() {
-        assertEquals(seconds(suggestedAt), LastLoopTime.trioIdleCycle(idleStatus())!!, 0.0)
+        assertEquals(seconds(suggestedAt), idleCycle(idleStatus())!!, 0.0)
     }
 
     @Test fun determinationsThatAskForAChangeAreNoIdleCycle() {
-        assertNull(LastLoopTime.trioIdleCycle(idleStatus(duration = 30.0)))
-        assertNull(LastLoopTime.trioIdleCycle(idleStatus(units = 0.6)))
-        assertNull(LastLoopTime.trioIdleCycle(idleStatus(reason = "Eventual BG 180 > 120; canceling temp")))
+        assertNull(idleCycle(idleStatus(duration = 30.0)))
+        assertNull(idleCycle(idleStatus(units = 0.6)))
+        assertNull(idleCycle(idleStatus(reason = "Eventual BG 180 > 120; canceling temp")))
+        assertNull(idleCycle(idleStatus(reason = "Eventual BG 110 in range, a temp basal is active, canceling current temp")))
+        assertNull(idleCycle(idleStatus(reason = "Eventual BG 110 in range, no temp basal is active, doing nothing")))
+        assertNull(idleCycle(idleStatus(reason = "")))
+    }
+
+    @Test fun everyKeepTheTempWordingIsAnIdleCycle() {
+        listOf(
+            "minGuardBG 34<70 75m left and 0 ~ req 0U/hr: no temp required",
+            "Eventual BG 92 < 120, temp 0 ~< req 0U/hr. ",
+            "Eventual BG 92 &lt; 120, temp 0 ~&lt; req 0U/hr. ",
+            "Eventual BG 232 >= 135,  insulinReq 0.4 temp 1.2 >~ req 1.1U/hr. ",
+            "Eventual BG 232 &gt;= 135, temp 1.2 &gt;~ req 1.1U/hr. ",
+            "100 in range: no temp required, temp 1 ~ req 1U/hr. ",
+        ).forEach { reason ->
+            assertEquals(reason, seconds(suggestedAt), idleCycle(idleStatus(reason = reason))!!, 0.0)
+        }
+    }
+
+    @Test fun anIdleCycleDatedInTheFutureDoesNotCount() {
+        assertNull(idleCycle(idleStatus(), at = seconds(suggestedAt) - 120))
     }
 
     @Test fun anIdleCycleAfterAnEnactThePumpMissedDoesNotCount() {
-        assertNull(LastLoopTime.trioIdleCycle(idleStatus(received = false)))
+        assertNull(idleCycle(idleStatus(received = false)))
     }
 
     @Test fun otherUploadersHaveNoIdleCycle() {
-        assertNull(LastLoopTime.trioIdleCycle(idleStatus(device = "openaps://iPhone")))
+        assertNull(idleCycle(idleStatus(device = "openaps://iPhone")))
     }
 
     @Test fun anIdleCycleCountsOnlyWhileTheTempIsPlannedToRun() {

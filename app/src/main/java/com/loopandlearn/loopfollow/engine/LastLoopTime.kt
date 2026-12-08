@@ -21,10 +21,11 @@ import kotlinx.serialization.json.JsonObject
  * that time, so for Trio the latest such treatment also counts as a loop cycle ([trioPumpDelivery]).
  *
  * A determination that keeps the running temp basal and gives no bolus needs nothing from the pump, so it often
- * leaves no newer enacted time or treatment behind. While the newest temp basal that Trio uploaded is planned to
- * run, the pump keeps delivering it, and such a determination also counts as a loop cycle ([trioIdleCycle],
- * [trioCycleDuringTemp]). A determination that asks for a change counts only once an enacted time or a treatment
- * shows it.
+ * leaves no newer enacted time or treatment behind. While the newest temp basal that Trio uploaded is within its
+ * planned duration, such a determination also counts as a loop cycle ([trioIdleCycle], [trioCycleDuringTemp]).
+ * It does not show that the pump was reached: a pump that cannot be reached shows Not Looping once Trio needs a
+ * change from it or the temp basal's planned duration is over. A determination that asks for a change counts only
+ * once an enacted time or a treatment shows it.
  *
  * `pump.clock` remains the cycle time when Trio leaves out `enacted` (open loop), and for every other uploader.
  * Loop records without `pump.clock` use the loop timestamp.
@@ -65,8 +66,8 @@ object LastLoopTime {
 
     /**
      * The planned span of the newest temp basal that Trio uploaded, ignoring entries dated more than a minute
-     * after [now] (seconds). Trio uploads a temp basal with its planned duration and shortens it once the next one
-     * starts.
+     * after [now] (seconds). Trio 1.0 uploads a temp basal with its planned duration and shortens it once the next
+     * one starts or the pump is suspended.
      */
     fun trioRunningTemp(treatments: List<JsonObject>, now: Double): ClosedFloatingPointRange<Double>? {
         val latest = now + 60
@@ -80,11 +81,19 @@ object LastLoopTime {
         return start..(start + minutes * 60)
     }
 
+    /** The wordings oref uses for a determination that keeps the running temp basal. */
+    private val keepTempReason = Regex("""no temp required|temp -?[\d.]+ (~|>~|~<|&gt;~|~&lt;) req""")
+
     /**
      * The time of the Trio determination in [deviceStatus] when it keeps the running temp basal and gives no
-     * bolus, or null.
+     * bolus, or null. Its reason must use one of the wordings for keeping the temp, since Trio uploads a request
+     * to cancel the temp with the same rate and duration. Times more than a minute after [now] (seconds) give null.
      */
-    fun trioIdleCycle(deviceStatus: JsonObject, parse: (String) -> Double? = NightscoutUtils::parseISO): Double? {
+    fun trioIdleCycle(
+        deviceStatus: JsonObject,
+        now: Double,
+        parse: (String) -> Double? = NightscoutUtils::parseISO,
+    ): Double? {
         if (deviceStatus.string("device") != "Trio") return null
         val openaps = deviceStatus.obj("openaps") ?: return null
         val enacted = openaps.obj("enacted")
@@ -92,8 +101,9 @@ object LastLoopTime {
         val suggested = openaps.obj("suggested") ?: return null
         if ((suggested.double("units") ?: 0.0) > 0) return null
         if ((suggested.double("duration") ?: 0.0) > 0) return null
-        if (suggested.string("reason")?.contains("canceling temp", ignoreCase = true) == true) return null
-        return suggested.string("timestamp")?.let(parse)
+        val reason = suggested.string("reason") ?: return null
+        if (!keepTempReason.containsMatchIn(reason) || reason.contains("cancel", ignoreCase = true)) return null
+        return suggested.string("timestamp")?.let(parse)?.takeIf { it <= now + 60 }
     }
 
     /** [idleCycle] when it ran while [runningTemp] was planned to run, otherwise null. */

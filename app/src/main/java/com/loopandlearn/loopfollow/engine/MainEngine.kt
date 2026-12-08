@@ -207,6 +207,16 @@ object MainEngine {
             Storage.downloadTreatments.flow.drop(1).filter { !it }.map { },
         ).onEach { Observable.treatmentsKnownThroughID.value = null }.launchIn(scope)
 
+        // Trio's running temp basal and idle determination belong to the site and device they were read for.
+        merge(
+            Storage.url.flow.drop(1).map { },
+            Storage.device.flow.drop(1).map { },
+            Storage.downloadTreatments.flow.drop(1).filter { !it }.map { },
+        ).onEach {
+            Observable.trioRunningTemp.value = null
+            Observable.trioIdleCycle.value = null
+        }.launchIn(scope)
+
         merge(Storage.shareUserName.flow, Storage.sharePassword.flow, Storage.shareServer.flow)
             .drop(1)
             .onEach { DexcomShare.configure() }
