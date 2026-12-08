@@ -164,4 +164,76 @@ class LastLoopTimeTest {
         )
         assertEquals(seconds("2026-12-03T10:30:00.000Z"), LastLoopTime.trioPumpDelivery(treatments, now)!!, 0.0)
     }
+
+    private fun tempBasal(at: String, minutes: Double?): JsonObject = buildJsonObject {
+        put("eventType", "Temp Basal")
+        put("created_at", at)
+        put("enteredBy", "Trio")
+        put("rate", 0.0)
+        if (minutes != null) put("duration", minutes)
+    }
+
+    @Test fun theNewestTrioTempBasalGivesTheRunningTempSpan() {
+        val treatments = listOf(
+            tempBasal("2026-12-03T09:50:00.000Z", 5.0),
+            tempBasal("2026-12-03T09:55:00.000Z", 90.0),
+            treatment("SMB", "2026-12-03T10:00:00.000Z"),
+        )
+        val span = LastLoopTime.trioRunningTemp(treatments, now)!!
+        assertEquals(seconds("2026-12-03T09:55:00.000Z"), span.start, 0.0)
+        assertEquals(seconds("2026-12-03T11:25:00.000Z"), span.endInclusive, 0.0)
+    }
+
+    @Test fun aTempBasalWithoutDurationGivesNoRunningTemp() {
+        assertNull(LastLoopTime.trioRunningTemp(listOf(tempBasal("2026-12-03T09:55:00.000Z", 0.0)), now))
+        assertNull(LastLoopTime.trioRunningTemp(listOf(tempBasal("2026-12-03T09:55:00.000Z", null)), now))
+    }
+
+    private fun idleStatus(
+        reason: String = "minGuardBG 34<70 75m left and 0 ~ req 0U/hr: no temp required",
+        duration: Double = 0.0,
+        units: Double? = null,
+        received: Boolean = true,
+        device: String = "Trio",
+    ): JsonObject = buildJsonObject {
+        put("device", device)
+        putJsonObject("openaps") {
+            putJsonObject("suggested") {
+                put("timestamp", suggestedAt)
+                put("rate", 0.0)
+                put("duration", duration)
+                if (units != null) put("units", units)
+                put("reason", reason)
+            }
+            put("enacted", enacted(enactedAt, received))
+        }
+    }
+
+    @Test fun aTrioDeterminationThatKeepsTheTempIsAnIdleCycle() {
+        assertEquals(seconds(suggestedAt), LastLoopTime.trioIdleCycle(idleStatus())!!, 0.0)
+    }
+
+    @Test fun determinationsThatAskForAChangeAreNoIdleCycle() {
+        assertNull(LastLoopTime.trioIdleCycle(idleStatus(duration = 30.0)))
+        assertNull(LastLoopTime.trioIdleCycle(idleStatus(units = 0.6)))
+        assertNull(LastLoopTime.trioIdleCycle(idleStatus(reason = "Eventual BG 180 > 120; canceling temp")))
+    }
+
+    @Test fun anIdleCycleAfterAnEnactThePumpMissedDoesNotCount() {
+        assertNull(LastLoopTime.trioIdleCycle(idleStatus(received = false)))
+    }
+
+    @Test fun otherUploadersHaveNoIdleCycle() {
+        assertNull(LastLoopTime.trioIdleCycle(idleStatus(device = "openaps://iPhone")))
+    }
+
+    @Test fun anIdleCycleCountsOnlyWhileTheTempIsPlannedToRun() {
+        val temp = seconds("2026-12-03T10:00:00.000Z")..seconds("2026-12-03T10:30:00.000Z")
+        val during = seconds("2026-12-03T10:20:00.000Z")
+        assertEquals(during, LastLoopTime.trioCycleDuringTemp(during, temp)!!, 0.0)
+        assertNull(LastLoopTime.trioCycleDuringTemp(seconds("2026-12-03T10:30:00.000Z"), temp))
+        assertNull(LastLoopTime.trioCycleDuringTemp(seconds("2026-12-03T09:59:00.000Z"), temp))
+        assertNull(LastLoopTime.trioCycleDuringTemp(during, null))
+        assertNull(LastLoopTime.trioCycleDuringTemp(null, temp))
+    }
 }

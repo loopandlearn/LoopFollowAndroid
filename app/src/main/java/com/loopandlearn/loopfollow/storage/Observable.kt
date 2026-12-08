@@ -42,6 +42,10 @@ object Observable {
 
     val alertLastLoopTime = ObservableValue<Double?>(null)
     val previousAlertLastLoopTime = ObservableValue<Double?>(null)
+    /** The planned span of Trio's newest uploaded temp basal, see `LastLoopTime.trioRunningTemp`. */
+    val trioRunningTemp = ObservableValue<ClosedFloatingPointRange<Double>?>(null)
+    /** Trio's newest determination that kept the running temp basal, see `LastLoopTime.trioIdleCycle`. */
+    val trioIdleCycle = ObservableValue<Double?>(null)
     val deviceRecBolus = ObservableValue<Double?>(null)
     /** When the loop cycle behind [deviceRecBolus] ran. */
     val deviceRecBolusAt = ObservableValue<Double?>(null)

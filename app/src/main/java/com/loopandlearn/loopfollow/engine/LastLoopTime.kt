@@ -20,6 +20,12 @@ import kotlinx.serialization.json.JsonObject
  * in place. A temp basal or automatic bolus that Trio uploads as a treatment shows that the pump was reached at
  * that time, so for Trio the latest such treatment also counts as a loop cycle ([trioPumpDelivery]).
  *
+ * A determination that keeps the running temp basal and gives no bolus needs nothing from the pump, so it often
+ * leaves no newer enacted time or treatment behind. While the newest temp basal that Trio uploaded is planned to
+ * run, the pump keeps delivering it, and such a determination also counts as a loop cycle ([trioIdleCycle],
+ * [trioCycleDuringTemp]). A determination that asks for a change counts only once an enacted time or a treatment
+ * shows it.
+ *
  * `pump.clock` remains the cycle time when Trio leaves out `enacted` (open loop), and for every other uploader.
  * Loop records without `pump.clock` use the loop timestamp.
  */
@@ -55,5 +61,44 @@ object LastLoopTime {
             .mapNotNull { NightscoutUtils.treatmentDate(it) }
             .filter { it <= latest }
             .maxOrNull()
+    }
+
+    /**
+     * The planned span of the newest temp basal that Trio uploaded, ignoring entries dated more than a minute
+     * after [now] (seconds). Trio uploads a temp basal with its planned duration and shortens it once the next one
+     * starts.
+     */
+    fun trioRunningTemp(treatments: List<JsonObject>, now: Double): ClosedFloatingPointRange<Double>? {
+        val latest = now + 60
+        val (start, entry) = treatments
+            .filter { it.string("enteredBy") == "Trio" && it.string("eventType") == "Temp Basal" }
+            .mapNotNull { entry -> NightscoutUtils.treatmentDate(entry)?.let { it to entry } }
+            .filter { it.first <= latest }
+            .maxByOrNull { it.first } ?: return null
+        val minutes = entry.double("duration") ?: return null
+        if (minutes <= 0) return null
+        return start..(start + minutes * 60)
+    }
+
+    /**
+     * The time of the Trio determination in [deviceStatus] when it keeps the running temp basal and gives no
+     * bolus, or null.
+     */
+    fun trioIdleCycle(deviceStatus: JsonObject, parse: (String) -> Double? = NightscoutUtils::parseISO): Double? {
+        if (deviceStatus.string("device") != "Trio") return null
+        val openaps = deviceStatus.obj("openaps") ?: return null
+        val enacted = openaps.obj("enacted")
+        if (enacted != null && (enacted.bool("received") == false || enacted.double("received") == 0.0)) return null
+        val suggested = openaps.obj("suggested") ?: return null
+        if ((suggested.double("units") ?: 0.0) > 0) return null
+        if ((suggested.double("duration") ?: 0.0) > 0) return null
+        if (suggested.string("reason")?.contains("canceling temp", ignoreCase = true) == true) return null
+        return suggested.string("timestamp")?.let(parse)
+    }
+
+    /** [idleCycle] when it ran while [runningTemp] was planned to run, otherwise null. */
+    fun trioCycleDuringTemp(idleCycle: Double?, runningTemp: ClosedFloatingPointRange<Double>?): Double? {
+        if (idleCycle == null || runningTemp == null) return null
+        return idleCycle.takeIf { it >= runningTemp.start && it < runningTemp.endInclusive }
     }
 }

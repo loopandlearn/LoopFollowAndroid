@@ -267,10 +267,18 @@ fun MainEngine.updateTreatments(entries: List<JsonObject>, site: TreatmentsSite)
     updateTrioLoopTime(unique)
 }
 
-/** Moves the last loop time up to Trio's newest pump delivery, see [LastLoopTime]. */
+/**
+ * Moves the last loop time up to Trio's newest pump delivery, or to its newest determination that kept the
+ * running temp basal, see [LastLoopTime].
+ */
 private fun MainEngine.updateTrioLoopTime(treatments: List<JsonObject>) {
     if (Storage.device.value != "Trio") return
-    val deliveryTime = LastLoopTime.trioPumpDelivery(treatments, nowSeconds()) ?: return
+    val now = nowSeconds()
+    Observable.trioRunningTemp.value = LastLoopTime.trioRunningTemp(treatments, now)
+    val deliveryTime = listOfNotNull(
+        LastLoopTime.trioPumpDelivery(treatments, now),
+        LastLoopTime.trioCycleDuringTemp(Observable.trioIdleCycle.value, Observable.trioRunningTemp.value),
+    ).maxOrNull() ?: return
     if (deliveryTime <= (Observable.alertLastLoopTime.value ?: 0.0)) return
     val wasNotLooping = Observable.isNotLooping.value
     Observable.alertLastLoopTime.value = deliveryTime
