@@ -37,7 +37,8 @@ data class ShareGlucoseData(val sgv: Int, val date: Double, val direction: Strin
 
 data class BasalGraphPoint(val basalRate: Double, val date: Double)
 
-data class BolusGraphPoint(val value: Double, val date: Double, val sgv: Int, val detail: Treatment? = null)
+/** [isExternal]: insulin given outside the pump and logged in Trio or iAPS (`External Insulin` treatment). */
+data class BolusGraphPoint(val value: Double, val date: Double, val sgv: Int, val detail: Treatment? = null, val isExternal: Boolean = false)
 
 data class CarbGraphPoint(val value: Double, val date: Double, val sgv: Int, val absorptionTime: Int, val detail: Treatment? = null)
 

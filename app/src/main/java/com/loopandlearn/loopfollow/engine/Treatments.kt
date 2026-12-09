@@ -386,7 +386,8 @@ private fun MainEngine.bolusPoints(entries: List<JsonObject>): List<BolusGraphPo
         val (sgv, found) = findNearestBGbyTime(date, bgData, lastFoundIndex)
         lastFoundIndex = found
         if (date < nowSeconds() + 60 * 60) {
-            result.add(BolusGraphPoint(bolus, date, (sgv + 20).toInt(), Treatment.bolus(entry, date, sgv.toInt())))
+            val isExternal = entry.string("eventType") == "External Insulin"
+            result.add(BolusGraphPoint(bolus, date, (sgv + 20).toInt(), Treatment.bolus(entry, date, sgv.toInt()), isExternal))
         }
     }
     return result

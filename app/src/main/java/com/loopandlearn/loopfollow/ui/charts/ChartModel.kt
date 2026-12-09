@@ -254,7 +254,8 @@ class ChartData(
 
             val bolusPoints = (if (showBolus) e.bolusData else emptyList()).map {
                 val dose = formatDose(it.value)
-                TreatmentPoint(it.date, it.value, it.sgv.toDouble(), dose, "Bolus\n${dose}U\n${pillTimeString(it.date)}", it.detail)
+                val title = if (it.isExternal) "External Insulin" else "Bolus"
+                TreatmentPoint(it.date, it.value, it.sgv.toDouble(), dose, "$title\n${dose}U\n${pillTimeString(it.date)}", it.detail)
             }
             val carbs = spread(
                 (if (showCarbs) e.carbData else emptyList()).map {
