@@ -54,6 +54,7 @@ import com.loopandlearn.loopfollow.helpers.LogManager
 import com.loopandlearn.loopfollow.helpers.UnitSettingsStore
 import com.loopandlearn.loopfollow.remote.AuthResult
 import com.loopandlearn.loopfollow.remote.AuthService
+import com.loopandlearn.loopfollow.remote.BolusInProgress
 import com.loopandlearn.loopfollow.remote.BolusSteps
 import com.loopandlearn.loopfollow.remote.QUICK_PICK_BOLUS_INFO
 import com.loopandlearn.loopfollow.remote.QUICK_PICK_MEAL_INFO
@@ -83,6 +84,7 @@ import com.loopandlearn.loopfollow.ui.components.LabeledValueRow
 import com.loopandlearn.loopfollow.ui.components.NavScreen
 import com.loopandlearn.loopfollow.ui.components.ToggleRow
 import com.loopandlearn.loopfollow.ui.components.formSection
+import com.loopandlearn.loopfollow.ui.theme.AppColors
 import com.loopandlearn.loopfollow.ui.theme.LocalAppColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -176,6 +178,23 @@ fun authenticateThen(activity: FragmentActivity?, reason: String, showAlert: (Re
     }
 }
 
+/** The bolus the pump is probably still delivering, with a countdown to its estimated end. */
+private fun androidx.compose.foundation.lazy.LazyListScope.bolusInProgressSection(nowMillis: Long, colors: AppColors) {
+    val now = nowMillis / 1000.0
+    val estimate = BolusInProgress.current(now) ?: return
+    formSection {
+        Column(Modifier.padding(16.dp)) {
+            Text(BolusInProgress.sectionText(estimate), fontSize = 16.sp, color = colors.orange)
+            Text(
+                "Estimated time left: ${BolusInProgress.formatRemaining(estimate.remaining(now))}",
+                fontSize = 15.sp,
+                color = colors.secondaryText,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+    }
+}
+
 @Composable
 fun TrioBolusScreen(origin: RemoteCommandScreenOrigin, onBack: () -> Unit) {
     val colors = LocalAppColors.current
@@ -223,6 +242,7 @@ fun TrioBolusScreen(origin: RemoteCommandScreenOrigin, onBack: () -> Unit) {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f)) {
                 FormList {
+                    bolusInProgressSection(now, colors)
                     val recommended = RecommendedBolus.current()
                     if (recommended != null) {
                         val (rec, at) = recommended
@@ -278,12 +298,21 @@ fun TrioBolusScreen(origin: RemoteCommandScreenOrigin, onBack: () -> Unit) {
                 val stepped = BolusSteps.roundedToStep(amount)
                 if (stepped > 0) {
                     amount = stepped
-                    alert = RemoteAlert(
+                    val confirm = RemoteAlert(
                         "Confirm Bolus",
                         "Are you sure you want to send ${InsulinFormatter.string(stepped)} U?",
                         confirmTitle = "Confirm",
                         onConfirm = { authenticateThen(activity, "Confirm your identity to send bolus.", { alert = it }) { send() } },
                     )
+                    alert = BolusInProgress.current()?.let { estimate ->
+                        RemoteAlert(
+                            "Bolus Probably Still Running",
+                            BolusInProgress.alertMessage(estimate),
+                            confirmTitle = "Send Anyway",
+                            onConfirm = { alert = confirm },
+                            destructive = true,
+                        )
+                    } ?: confirm
                 }
             }
         }
@@ -307,6 +336,13 @@ fun TrioMealScreen(origin: RemoteCommandScreenOrigin, onBack: () -> Unit) {
     var selectedTime by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var busy by remember { mutableStateOf(false) }
     var alert by remember { mutableStateOf<RemoteAlert?>(null) }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1000)
+            now = System.currentTimeMillis()
+        }
+    }
     val quickPicks = remember { QuickPickMeals.compute(Storage.maxCarbs.value, Storage.mealWithFatProtein.value) }
     val validation: (String) -> Unit = { alert = RemoteAlert("Validation Error", it) }
 
@@ -341,6 +377,7 @@ fun TrioMealScreen(origin: RemoteCommandScreenOrigin, onBack: () -> Unit) {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f)) {
                 FormList {
+                    if (withBolus && bolus > 0) bolusInProgressSection(now, colors)
                     if (quickPicks.isNotEmpty()) {
                         formSection(header = "Quick-Pick Meals", info = QUICK_PICK_MEAL_INFO) {
                             QuickPickChips(quickPicks.map { meal ->
@@ -414,9 +451,19 @@ fun TrioMealScreen(origin: RemoteCommandScreenOrigin, onBack: () -> Unit) {
                 if (protein > 0) message += "\nProtein: ${cFormat(protein, 0)} g"
                 if (fat > 0) message += "\nFat: ${cFormat(fat, 0)} g"
                 if (b > 0) message += "\nBolus: ${cFormat(b, 2)} U"
-                alert = RemoteAlert("Confirm Meal", message, confirmTitle = "Confirm", onConfirm = {
+                val confirm = RemoteAlert("Confirm Meal", message, confirmTitle = "Confirm", onConfirm = {
                     if (b > 0) authenticateThen(activity, "Confirm your identity to send bolus.", { alert = it }) { send(mealAt) } else send(mealAt)
                 })
+                val running = if (b > 0) BolusInProgress.current() else null
+                alert = running?.let { estimate ->
+                    RemoteAlert(
+                        "Bolus Probably Still Running",
+                        BolusInProgress.alertMessage(estimate),
+                        confirmTitle = "Send Anyway",
+                        onConfirm = { alert = confirm },
+                        destructive = true,
+                    )
+                } ?: confirm
             }
         }
     }
