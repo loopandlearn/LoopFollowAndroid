@@ -25,7 +25,9 @@ import kotlinx.serialization.json.JsonObject
  * planned duration, such a determination also counts as a loop cycle ([trioIdleCycle], [trioCycleDuringTemp]).
  * It does not show that the pump was reached: a pump that cannot be reached shows Not Looping once Trio needs a
  * change from it or the temp basal's planned duration is over. A determination that asks for a change counts only
- * once an enacted time or a treatment shows it.
+ * once an enacted time or a treatment shows it. Trio uploads a temp basal set by hand like its own and keeps
+ * uploading determinations while it runs, but enacts none, so these determinations count only while Trio set the
+ * running temp basal ([trioSetTemp]).
  *
  * `pump.clock` remains the cycle time when Trio leaves out `enacted` (open loop), and for every other uploader.
  * Loop records without `pump.clock` use the loop timestamp.
@@ -106,9 +108,40 @@ object LastLoopTime {
         return suggested.string("timestamp")?.let(parse)?.takeIf { it <= now + 60 }
     }
 
-    /** [idleCycle] when it ran while [runningTemp] was planned to run, otherwise null. */
-    fun trioCycleDuringTemp(idleCycle: Double?, runningTemp: ClosedFloatingPointRange<Double>?): Double? {
+    /** The time of the Trio determination in [deviceStatus] when it asks for a temp basal, or null. */
+    fun trioTempRequest(deviceStatus: JsonObject, parse: (String) -> Double? = NightscoutUtils::parseISO): Double? {
+        if (deviceStatus.string("device") != "Trio") return null
+        val suggested = deviceStatus.obj("openaps")?.obj("suggested") ?: return null
+        if ((suggested.double("duration") ?: 0.0) <= 0) return null
+        return (suggested.string("deliverAt") ?: suggested.string("timestamp"))?.let(parse)
+    }
+
+    /** The time of Trio's enacted determination in [deviceStatus], or null. */
+    fun trioEnactedTime(deviceStatus: JsonObject, parse: (String) -> Double? = NightscoutUtils::parseISO): Double? {
+        if (deviceStatus.string("device") != "Trio") return null
+        val enacted = deviceStatus.obj("openaps")?.obj("enacted") ?: return null
+        if (enacted.bool("received") == false || enacted.double("received") == 0.0) return null
+        return enacted.string("timestamp")?.let(parse)
+    }
+
+    /**
+     * Whether Trio set the temp basal that started at [start]: Trio has enacted a determination since then, or the
+     * temp basal started within 15 seconds after a determination that asked for one.
+     */
+    fun trioSetTemp(start: Double, enacted: Double?, request: Double?): Boolean {
+        if (enacted != null && enacted >= start) return true
+        return request != null && start >= request && start - request <= 15
+    }
+
+    /** [idleCycle] when it ran while [runningTemp] was planned to run and Trio set that temp basal, otherwise null. */
+    fun trioCycleDuringTemp(
+        idleCycle: Double?,
+        runningTemp: ClosedFloatingPointRange<Double>?,
+        enacted: Double?,
+        request: Double?,
+    ): Double? {
         if (idleCycle == null || runningTemp == null) return null
-        return idleCycle.takeIf { it >= runningTemp.start && it < runningTemp.endInclusive }
+        if (idleCycle < runningTemp.start || idleCycle >= runningTemp.endInclusive) return null
+        return idleCycle.takeIf { trioSetTemp(runningTemp.start, enacted, request) }
     }
 }
