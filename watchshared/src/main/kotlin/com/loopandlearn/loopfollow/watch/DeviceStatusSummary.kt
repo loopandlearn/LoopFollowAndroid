@@ -25,10 +25,13 @@ data class DeviceStatusSummary(
 
         /**
          * The newest devicestatus record from the last day with `loop` or `openaps` data. Other uploaders, such as
-         * Nightscout Pro's LibreLinkUp connector, add records without loop data between the loop's own.
+         * Nightscout Pro's LibreLinkUp connector, add records without loop data between the loop's own. A record
+         * dated more than a minute ahead comes from a clock that runs ahead and is left out, so it cannot stay the
+         * newest record.
          */
         fun loopRecordQuery(nowSeconds: Double): Map<String, String> = mapOf(
             "find[created_at][\$gte]" to ISO_MILLIS.format(Instant.ofEpochMilli(((nowSeconds - 24 * 60 * 60) * 1000).toLong())),
+            "find[created_at][\$lte]" to ISO_MILLIS.format(Instant.ofEpochMilli(((nowSeconds + 60) * 1000).toLong())),
             "find[\$or][0][loop][\$exists]" to "true",
             "find[\$or][1][openaps][\$exists]" to "true",
             "count" to "1",
