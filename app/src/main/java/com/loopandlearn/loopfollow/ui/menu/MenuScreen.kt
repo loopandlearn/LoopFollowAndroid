@@ -84,6 +84,10 @@ fun MenuScreen(nav: NavStack, searchText: MutableState<String>) {
     var searchText by searchText
     val url by Storage.url.flow.collectAsStateWithLifecycle()
     val alarms by Storage.alarms.flow.collectAsStateWithLifecycle()
+    val remoteType by Storage.remoteType.flow.collectAsStateWithLifecycle()
+    val device by Storage.device.flow.collectAsStateWithLifecycle()
+    val remoteCommands by Storage.remoteCommands.flow.collectAsStateWithLifecycle()
+    val loopRemoteCommands by Storage.loopRemoteCommands.flow.collectAsStateWithLifecycle()
     val query = searchText.trim()
 
     fun selectFeature(item: TabItem) {
@@ -105,7 +109,8 @@ fun MenuScreen(nav: NavStack, searchText: MutableState<String>) {
         )
         MenuSearchField(searchText, { searchText = it })
         if (query.isNotEmpty()) {
-            val results = menuSearchItems(url.isNotEmpty(), RemoteCommandState.current(), alarms).matching(query)
+            val remote = remember(remoteType, device, remoteCommands, loopRemoteCommands) { RemoteCommandState.current() }
+            val results = menuSearchItems(url.isNotEmpty(), remote, alarms).matching(query)
             if (results.isEmpty()) {
                 NoResults(query)
             } else {
@@ -118,8 +123,14 @@ fun MenuScreen(nav: NavStack, searchText: MutableState<String>) {
                                     is MenuSearchItem.Kind.Settings -> nav.push(kind.route)
                                     is MenuSearchItem.Kind.Feature -> selectFeature(kind.item)
                                     is MenuSearchItem.Kind.Remote -> nav.push(kind.entry.route())
-                                    is MenuSearchItem.Kind.EditAlarm -> nav.push(Route.EditAlarm(kind.id, isNew = false))
-                                    is MenuSearchItem.Kind.AddAlarm -> nav.push(Route.AddAlarm(kind.type))
+                                    is MenuSearchItem.Kind.EditAlarm -> {
+                                        nav.push(Route.Feature(TabItem.ALARMS))
+                                        if (Storage.alarms.value.any { it.id == kind.id }) nav.push(Route.EditAlarm(kind.id, isNew = false))
+                                    }
+                                    is MenuSearchItem.Kind.AddAlarm -> {
+                                        nav.push(Route.Feature(TabItem.ALARMS))
+                                        nav.push(Route.AddAlarm(kind.type))
+                                    }
                                     MenuSearchItem.Kind.ViewLog -> nav.push(Route.Log)
                                     MenuSearchItem.Kind.ShareLogs -> shareLogs()
                                     is MenuSearchItem.Kind.Link -> openLink(kind.url)
