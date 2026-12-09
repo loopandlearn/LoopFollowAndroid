@@ -78,6 +78,7 @@ import com.loopandlearn.loopfollow.ui.components.ButtonRow
 import com.loopandlearn.loopfollow.ui.components.FormDivider
 import com.loopandlearn.loopfollow.ui.components.FormList
 import com.loopandlearn.loopfollow.ui.components.FormRow
+import com.loopandlearn.loopfollow.ui.components.FormSection
 import com.loopandlearn.loopfollow.ui.components.FormText
 import com.loopandlearn.loopfollow.ui.components.FormTextField
 import com.loopandlearn.loopfollow.ui.components.LabeledValueRow
@@ -178,19 +179,26 @@ fun authenticateThen(activity: FragmentActivity?, reason: String, showAlert: (Re
     }
 }
 
-/** The bolus the pump is probably still delivering, with a countdown to its estimated end. */
-private fun androidx.compose.foundation.lazy.LazyListScope.bolusInProgressSection(nowMillis: Long, colors: AppColors) {
-    val now = nowMillis / 1000.0
-    val estimate = BolusInProgress.current(now) ?: return
-    formSection {
-        Column(Modifier.padding(16.dp)) {
-            Text(BolusInProgress.sectionText(estimate), fontSize = 16.sp, color = colors.orange)
-            Text(
-                "Estimated time left: ${BolusInProgress.formatRemaining(estimate.remaining(now))}",
-                fontSize = 15.sp,
-                color = colors.secondaryText,
-                modifier = Modifier.padding(top = 4.dp),
-            )
+/**
+ * The bolus the pump is probably still delivering, with a countdown to its estimated end. The list item is always
+ * there, so the sections below keep their positions, and with them their input state, when it appears or goes.
+ */
+private fun androidx.compose.foundation.lazy.LazyListScope.bolusInProgressSection(nowMillis: Long, colors: AppColors, show: Boolean = true) {
+    item {
+        val now = nowMillis / 1000.0
+        val estimate = if (show) BolusInProgress.current(now) else null
+        if (estimate != null) {
+            FormSection {
+                Column(Modifier.padding(16.dp)) {
+                    Text(BolusInProgress.sectionText(estimate), fontSize = 16.sp, color = colors.orange)
+                    Text(
+                        "Estimated time left: ${BolusInProgress.formatRemaining(estimate.remaining(now))}",
+                        fontSize = 15.sp,
+                        color = colors.secondaryText,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+            }
         }
     }
 }
@@ -377,7 +385,7 @@ fun TrioMealScreen(origin: RemoteCommandScreenOrigin, onBack: () -> Unit) {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f)) {
                 FormList {
-                    if (withBolus && bolus > 0) bolusInProgressSection(now, colors)
+                    bolusInProgressSection(now, colors, show = withBolus && bolus > 0)
                     if (quickPicks.isNotEmpty()) {
                         formSection(header = "Quick-Pick Meals", info = QUICK_PICK_MEAL_INFO) {
                             QuickPickChips(quickPicks.map { meal ->
