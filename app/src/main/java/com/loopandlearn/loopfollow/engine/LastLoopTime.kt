@@ -31,9 +31,24 @@ import kotlinx.serialization.json.JsonObject
  *
  * `pump.clock` remains the cycle time when Trio leaves out `enacted` (open loop), and for every other uploader.
  * Loop records without `pump.clock` use the loop timestamp.
+ *
+ * A time more than [FUTURE_TOLERANCE] seconds after now comes from a clock that runs ahead and does not count:
+ * taken as the last loop, it would hold off Not Looping until real time caught up with it.
  */
 object LastLoopTime {
-    fun resolve(deviceStatus: JsonObject, parse: (String) -> Double? = NightscoutUtils::parseISO): Double? {
+    const val FUTURE_TOLERANCE = 60.0
+
+    private fun currentSeconds() = System.currentTimeMillis() / 1000.0
+
+    private fun Double.notAhead(now: Double) = takeIf { it <= now + FUTURE_TOLERANCE }
+
+    fun resolve(
+        deviceStatus: JsonObject,
+        now: Double = currentSeconds(),
+        parse: (String) -> Double? = NightscoutUtils::parseISO,
+    ): Double? = recordedTime(deviceStatus, parse)?.notAhead(now)
+
+    private fun recordedTime(deviceStatus: JsonObject, parse: (String) -> Double?): Double? {
         val pump = deviceStatus.obj("pump")
 
         val enacted = deviceStatus.obj("openaps")?.obj("enacted")
@@ -52,7 +67,7 @@ object LastLoopTime {
      * a minute after [now] (seconds).
      */
     fun trioPumpDelivery(treatments: List<JsonObject>, now: Double): Double? {
-        val latest = now + 60
+        val latest = now + FUTURE_TOLERANCE
         return treatments
             .filter { entry ->
                 entry.string("enteredBy") == "Trio" && when (entry.string("eventType")) {
@@ -72,7 +87,7 @@ object LastLoopTime {
      * one starts or the pump is suspended.
      */
     fun trioRunningTemp(treatments: List<JsonObject>, now: Double): ClosedFloatingPointRange<Double>? {
-        val latest = now + 60
+        val latest = now + FUTURE_TOLERANCE
         val (start, entry) = treatments
             .filter { it.string("enteredBy") == "Trio" && it.string("eventType") == "Temp Basal" }
             .mapNotNull { entry -> NightscoutUtils.treatmentDate(entry)?.let { it to entry } }
@@ -105,23 +120,31 @@ object LastLoopTime {
         if ((suggested.double("duration") ?: 0.0) > 0) return null
         val reason = suggested.string("reason") ?: return null
         if (!keepTempReason.containsMatchIn(reason) || reason.contains("cancel", ignoreCase = true)) return null
-        return suggested.string("timestamp")?.let(parse)?.takeIf { it <= now + 60 }
+        return suggested.string("timestamp")?.let(parse)?.notAhead(now)
     }
 
     /** The time of the Trio determination in [deviceStatus] when it asks for a temp basal, or null. */
-    fun trioTempRequest(deviceStatus: JsonObject, parse: (String) -> Double? = NightscoutUtils::parseISO): Double? {
+    fun trioTempRequest(
+        deviceStatus: JsonObject,
+        now: Double = currentSeconds(),
+        parse: (String) -> Double? = NightscoutUtils::parseISO,
+    ): Double? {
         if (deviceStatus.string("device") != "Trio") return null
         val suggested = deviceStatus.obj("openaps")?.obj("suggested") ?: return null
         if ((suggested.double("duration") ?: 0.0) <= 0) return null
-        return (suggested.string("deliverAt") ?: suggested.string("timestamp"))?.let(parse)
+        return (suggested.string("deliverAt") ?: suggested.string("timestamp"))?.let(parse)?.notAhead(now)
     }
 
     /** The time of Trio's enacted determination in [deviceStatus], or null. */
-    fun trioEnactedTime(deviceStatus: JsonObject, parse: (String) -> Double? = NightscoutUtils::parseISO): Double? {
+    fun trioEnactedTime(
+        deviceStatus: JsonObject,
+        now: Double = currentSeconds(),
+        parse: (String) -> Double? = NightscoutUtils::parseISO,
+    ): Double? {
         if (deviceStatus.string("device") != "Trio") return null
         val enacted = deviceStatus.obj("openaps")?.obj("enacted") ?: return null
         if (enacted.bool("received") == false || enacted.double("received") == 0.0) return null
-        return enacted.string("timestamp")?.let(parse)
+        return enacted.string("timestamp")?.let(parse)?.notAhead(now)
     }
 
     /**
