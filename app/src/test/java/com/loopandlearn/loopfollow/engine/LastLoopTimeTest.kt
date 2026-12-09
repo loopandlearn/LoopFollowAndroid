@@ -164,4 +164,98 @@ class LastLoopTimeTest {
         )
         assertEquals(seconds("2026-12-03T10:30:00.000Z"), LastLoopTime.trioPumpDelivery(treatments, now)!!, 0.0)
     }
+
+    private fun tempBasal(at: String, minutes: Double?): JsonObject = buildJsonObject {
+        put("eventType", "Temp Basal")
+        put("created_at", at)
+        put("enteredBy", "Trio")
+        put("rate", 0.0)
+        if (minutes != null) put("duration", minutes)
+    }
+
+    @Test fun theNewestTrioTempBasalGivesTheRunningTempSpan() {
+        val treatments = listOf(
+            tempBasal("2026-12-03T09:50:00.000Z", 5.0),
+            tempBasal("2026-12-03T09:55:00.000Z", 90.0),
+            treatment("SMB", "2026-12-03T10:00:00.000Z"),
+        )
+        val span = LastLoopTime.trioRunningTemp(treatments, now)!!
+        assertEquals(seconds("2026-12-03T09:55:00.000Z"), span.start, 0.0)
+        assertEquals(seconds("2026-12-03T11:25:00.000Z"), span.endInclusive, 0.0)
+    }
+
+    @Test fun aTempBasalWithoutDurationGivesNoRunningTemp() {
+        assertNull(LastLoopTime.trioRunningTemp(listOf(tempBasal("2026-12-03T09:55:00.000Z", 0.0)), now))
+        assertNull(LastLoopTime.trioRunningTemp(listOf(tempBasal("2026-12-03T09:55:00.000Z", null)), now))
+    }
+
+    private fun idleStatus(
+        reason: String = "minGuardBG 34<70 75m left and 0 ~ req 0U/hr: no temp required",
+        duration: Double = 0.0,
+        units: Double? = null,
+        received: Boolean = true,
+        device: String = "Trio",
+    ): JsonObject = buildJsonObject {
+        put("device", device)
+        putJsonObject("openaps") {
+            putJsonObject("suggested") {
+                put("timestamp", suggestedAt)
+                put("rate", 0.0)
+                put("duration", duration)
+                if (units != null) put("units", units)
+                put("reason", reason)
+            }
+            put("enacted", enacted(enactedAt, received))
+        }
+    }
+
+    private fun idleCycle(status: JsonObject, at: Double = now): Double? = LastLoopTime.trioIdleCycle(status, at)
+
+    @Test fun aTrioDeterminationThatKeepsTheTempIsAnIdleCycle() {
+        assertEquals(seconds(suggestedAt), idleCycle(idleStatus())!!, 0.0)
+    }
+
+    @Test fun determinationsThatAskForAChangeAreNoIdleCycle() {
+        assertNull(idleCycle(idleStatus(duration = 30.0)))
+        assertNull(idleCycle(idleStatus(units = 0.6)))
+        assertNull(idleCycle(idleStatus(reason = "Eventual BG 180 > 120; canceling temp")))
+        assertNull(idleCycle(idleStatus(reason = "Eventual BG 110 in range, a temp basal is active, canceling current temp")))
+        assertNull(idleCycle(idleStatus(reason = "Eventual BG 110 in range, no temp basal is active, doing nothing")))
+        assertNull(idleCycle(idleStatus(reason = "")))
+    }
+
+    @Test fun everyKeepTheTempWordingIsAnIdleCycle() {
+        listOf(
+            "minGuardBG 34<70 75m left and 0 ~ req 0U/hr: no temp required",
+            "Eventual BG 92 < 120, temp 0 ~< req 0U/hr. ",
+            "Eventual BG 92 &lt; 120, temp 0 ~&lt; req 0U/hr. ",
+            "Eventual BG 232 >= 135,  insulinReq 0.4 temp 1.2 >~ req 1.1U/hr. ",
+            "Eventual BG 232 &gt;= 135, temp 1.2 &gt;~ req 1.1U/hr. ",
+            "100 in range: no temp required, temp 1 ~ req 1U/hr. ",
+        ).forEach { reason ->
+            assertEquals(reason, seconds(suggestedAt), idleCycle(idleStatus(reason = reason))!!, 0.0)
+        }
+    }
+
+    @Test fun anIdleCycleDatedInTheFutureDoesNotCount() {
+        assertNull(idleCycle(idleStatus(), at = seconds(suggestedAt) - 120))
+    }
+
+    @Test fun anIdleCycleAfterAnEnactThePumpMissedDoesNotCount() {
+        assertNull(idleCycle(idleStatus(received = false)))
+    }
+
+    @Test fun otherUploadersHaveNoIdleCycle() {
+        assertNull(idleCycle(idleStatus(device = "openaps://iPhone")))
+    }
+
+    @Test fun anIdleCycleCountsOnlyWhileTheTempIsPlannedToRun() {
+        val temp = seconds("2026-12-03T10:00:00.000Z")..seconds("2026-12-03T10:30:00.000Z")
+        val during = seconds("2026-12-03T10:20:00.000Z")
+        assertEquals(during, LastLoopTime.trioCycleDuringTemp(during, temp)!!, 0.0)
+        assertNull(LastLoopTime.trioCycleDuringTemp(seconds("2026-12-03T10:30:00.000Z"), temp))
+        assertNull(LastLoopTime.trioCycleDuringTemp(seconds("2026-12-03T09:59:00.000Z"), temp))
+        assertNull(LastLoopTime.trioCycleDuringTemp(during, null))
+        assertNull(LastLoopTime.trioCycleDuringTemp(null, temp))
+    }
 }
