@@ -83,7 +83,7 @@ fun AlarmListScreen(nav: NavStack, onBack: (() -> Unit)?) {
 
     NavScreen("Alarms", onBack = onBack, actions = {
         Icon(Icons.Outlined.Settings, "Alarm Settings", tint = colors.blue, modifier = Modifier.padding(6.dp).size(24.dp).clickableNoRipple { nav.push(Route.AlarmSettings) })
-        Icon(Icons.Filled.Add, "Add Alarm", tint = colors.blue, modifier = Modifier.padding(6.dp).size(26.dp).clickableNoRipple { nav.push(Route.AddAlarm) })
+        Icon(Icons.Filled.Add, "Add Alarm", tint = colors.blue, modifier = Modifier.padding(6.dp).size(26.dp).clickableNoRipple { nav.push(Route.AddAlarm()) })
     }) {
         FormList {
             for ((title, list) in listOf("Snoozed" to snoozed, "Active" to active, "Inactive" to inactive)) {
@@ -117,8 +117,9 @@ private fun AlarmRow(alarm: Alarm, now: Double, dimmed: Boolean, onClick: () -> 
     }
 }
 
+// ANDROID-DEVIATION: [only] shows a single alarm type for a Menu search hit; iOS fills the Add Alarm sheet's search field, and this screen has no search.
 @Composable
-fun AddAlarmScreen(nav: NavStack) {
+fun AddAlarmScreen(nav: NavStack, only: AlarmType? = null) {
     val colors = LocalAppColors.current
     NavScreen("Add Alarm", onBack = { nav.pop() }) {
         LazyVerticalGrid(
@@ -128,7 +129,8 @@ fun AddAlarmScreen(nav: NavStack) {
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             for (group in AlarmType.Group.entries) {
-                val types = AlarmType.entries.filter { it.group == group }
+                val types = AlarmType.entries.filter { it.group == group && (only == null || it == only) }
+                if (types.isEmpty()) continue
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Text(group.title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = colors.primaryText, modifier = Modifier.padding(top = 12.dp, start = 4.dp))
                 }
