@@ -17,10 +17,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.Cancel
-import androidx.compose.material.icons.outlined.Restaurant
-import androidx.compose.material.icons.outlined.TrackChanges
-import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.outlined.Vaccines
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -64,7 +60,6 @@ import com.loopandlearn.loopfollow.remote.RemoteCommandMessage
 import com.loopandlearn.loopfollow.remote.RemoteCommandScreenOrigin
 import com.loopandlearn.loopfollow.remote.TempTargetPresets
 import com.loopandlearn.loopfollow.remote.TrioRemote
-import com.loopandlearn.loopfollow.remote.profiles.ProfileRemote
 import androidx.compose.material.icons.outlined.Sync
 import com.loopandlearn.loopfollow.remote.remainingTimeText
 import com.loopandlearn.loopfollow.remote.uninterruptedSend
@@ -121,20 +116,26 @@ private fun TrioRemoteControlScreen(nav: NavStack, onBack: (() -> Unit)?) {
     val tempTarget by Observable.tempTarget.flow.collectAsStateWithLifecycle()
     val remoteCommands by Storage.remoteCommands.flow.collectAsStateWithLifecycle()
     NavScreen("Trio Remote Control", onBack = onBack) {
-        Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                CommandButton("Meal", Icons.Outlined.Restaurant, false, Modifier.weight(1f)) { nav.push(Route.TrioMeal()) }
-                CommandButton("Bolus", Icons.Outlined.Vaccines, false, Modifier.weight(1f)) { nav.push(Route.TrioBolus()) }
+        val entries = remember(remoteCommands) { remoteCommandEntries(RemoteCommandState.current()) }
+        CommandGrid(entries) { entry ->
+            val active = when (entry.screen) {
+                RemoteCommandScreen.TEMP_TARGET -> tempTarget != null
+                RemoteCommandScreen.OVERRIDES -> override != null
+                else -> false
             }
+            CommandButton(entry.screen.title, entry.screen.icon, active, Modifier.weight(1f)) { nav.push(entry.route()) }
+        }
+    }
+}
+
+/** The Remote tab's command buttons, two per row. */
+@Composable
+fun CommandGrid(entries: List<RemoteCommandEntry>, button: @Composable androidx.compose.foundation.layout.RowScope.(RemoteCommandEntry) -> Unit) {
+    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        for (row in entries.chunked(2)) {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                CommandButton("Temp Target", Icons.Outlined.TrackChanges, tempTarget != null, Modifier.weight(1f)) { nav.push(Route.TrioTempTarget) }
-                CommandButton("Overrides", Icons.Outlined.Tune, override != null, Modifier.weight(1f)) { nav.push(Route.TrioOverride) }
-            }
-            if (ProfileRemote.TRIO.supportsAny(remoteCommands)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    CommandButton("Profiles", Icons.Outlined.Sync, false, Modifier.weight(1f)) { nav.push(Route.TherapyProfiles(ProfileRemote.TRIO)) }
-                    Spacer(Modifier.weight(1f))
-                }
+                for (entry in row) button(entry)
+                if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }

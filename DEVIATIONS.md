@@ -91,6 +91,7 @@ Each entry: **title**: what differs and why. Code: Android location. iOS: the co
 
 - **Search field**: an always-visible field under the Menu title with a clear button; iOS uses `.searchable`, which also has Cancel. Code: `ui/menu/MenuScreen.kt`. iOS: `ViewControllers/MoreMenuView.swift`.
 - **What it finds**: the settings titles and keywords follow the Android screens: no LF Hub, APN, Calendar or Contact pages, and Android-only settings (App Icon, Battery Optimization, alarm permissions, Allow Commands from the Watch, the history graphs) are included. Live Activity keywords are "lock screen" and "status bar" where iOS has "dynamic island". Code: `ui/settings/SettingsPages.kt`. iOS: `Settings/SettingsMenuView.swift` (`SettingsRoute.leaves`).
+- **Alarm type without an alarm**: the hit opens Add Alarm showing only that type; iOS opens the Add Alarm sheet with that type in its search field, since Android's Add Alarm screen has no search. Code: `ui/alarms/AlarmScreens.kt` (`AddAlarmScreen`). iOS: `Alarm/AlarmListView.swift`, `Alarm/AddAlarm/AddAlarmSheet.swift`.
 
 ## Watch (Wear OS)
 

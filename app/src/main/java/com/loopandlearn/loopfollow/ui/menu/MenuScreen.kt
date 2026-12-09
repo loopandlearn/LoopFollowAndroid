@@ -25,7 +25,6 @@ import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
@@ -40,9 +39,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
-import androidx.compose.material.icons.outlined.Book
-import androidx.compose.material.icons.outlined.Forum
-import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Plagiarism
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
@@ -76,57 +72,8 @@ import com.loopandlearn.loopfollow.ui.components.LabeledValueRow
 import com.loopandlearn.loopfollow.ui.components.NavigationRow
 import com.loopandlearn.loopfollow.ui.components.formSection
 import com.loopandlearn.loopfollow.ui.icon
+import com.loopandlearn.loopfollow.ui.remote.RemoteCommandState
 import com.loopandlearn.loopfollow.ui.theme.LocalAppColors
-
-/** External Support & Community links, shared by the menu and search so their titles live in one place. */
-private val supportLinks = listOf(
-    Triple("LoopFollow Docs", Icons.Outlined.Book, "https://loopfollowdocs.org/"),
-    Triple("Loop and Learn Discord", Icons.Outlined.Forum, "https://discord.gg/KQgk3gzuYU"),
-    Triple("LoopFollow Facebook Group", Icons.Outlined.Groups, "https://www.facebook.com/groups/loopfollowlnl"),
-)
-
-/** One searchable menu entry; [kind] says what tapping it does, so results reuse the menu's own navigation. */
-private data class MenuSearchItem(
-    val title: String,
-    val icon: ImageVector,
-    val keywords: List<String>,
-    val kind: Kind,
-    val subtitle: String? = null,
-) {
-    sealed class Kind {
-        data class Settings(val route: Route) : Kind()
-        data class Feature(val item: TabItem) : Kind()
-        data object ViewLog : Kind()
-        data object ShareLogs : Kind()
-        data class Link(val url: String) : Kind()
-    }
-
-    fun matches(query: String): Boolean =
-        title.contains(query, ignoreCase = true) || keywords.any { it.contains(query, ignoreCase = true) }
-}
-
-/**
- * Everything the Menu search covers, built from the same sources that draw the menu and the Settings screen.
- * Single settings come last, so screens and features rank above them.
- */
-private fun menuSearchItems(nightscoutConfigured: Boolean): List<MenuSearchItem> = buildList {
-    add(MenuSearchItem("Settings", Icons.Outlined.Settings, emptyList(), MenuSearchItem.Kind.Settings(Route.Settings)))
-    val sections = SettingsPage.menuSections(nightscoutConfigured)
-    for ((_, pages) in sections) {
-        for (page in pages) add(MenuSearchItem(page.title, page.icon, page.keywords, MenuSearchItem.Kind.Settings(page.route)))
-    }
-    for (item in TabItem.featureOrder) add(MenuSearchItem(item.displayName, item.icon, emptyList(), MenuSearchItem.Kind.Feature(item)))
-    add(MenuSearchItem("View Log", Icons.Outlined.Plagiarism, listOf("logging"), MenuSearchItem.Kind.ViewLog))
-    add(MenuSearchItem("Share Logs", Icons.Outlined.Share, listOf("logging"), MenuSearchItem.Kind.ShareLogs))
-    for ((title, icon, url) in supportLinks) add(MenuSearchItem(title, icon, listOf("support", "community"), MenuSearchItem.Kind.Link(url)))
-    for ((_, pages) in sections) {
-        for (page in pages) {
-            for (leaf in page.leaves) {
-                add(MenuSearchItem(leaf.title, page.icon, leaf.keywords, MenuSearchItem.Kind.Settings(page.route), subtitle = "Settings → ${page.title}"))
-            }
-        }
-    }
-}
 
 /** [searchText] is held with the tab stacks, so it is still there after returning from a result. */
 @Composable
@@ -136,6 +83,11 @@ fun MenuScreen(nav: NavStack, searchText: MutableState<String>) {
     var noLogs by remember { mutableStateOf(false) }
     var searchText by searchText
     val url by Storage.url.flow.collectAsStateWithLifecycle()
+    val alarms by Storage.alarms.flow.collectAsStateWithLifecycle()
+    val remoteType by Storage.remoteType.flow.collectAsStateWithLifecycle()
+    val device by Storage.device.flow.collectAsStateWithLifecycle()
+    val remoteCommands by Storage.remoteCommands.flow.collectAsStateWithLifecycle()
+    val loopRemoteCommands by Storage.loopRemoteCommands.flow.collectAsStateWithLifecycle()
     val query = searchText.trim()
 
     fun selectFeature(item: TabItem) {
@@ -157,7 +109,8 @@ fun MenuScreen(nav: NavStack, searchText: MutableState<String>) {
         )
         MenuSearchField(searchText, { searchText = it })
         if (query.isNotEmpty()) {
-            val results = menuSearchItems(nightscoutConfigured = url.isNotEmpty()).filter { it.matches(query) }
+            val remote = remember(remoteType, device, remoteCommands, loopRemoteCommands) { RemoteCommandState.current() }
+            val results = menuSearchItems(url.isNotEmpty(), remote, alarms).matching(query)
             if (results.isEmpty()) {
                 NoResults(query)
             } else {
@@ -169,6 +122,15 @@ fun MenuScreen(nav: NavStack, searchText: MutableState<String>) {
                                 when (val kind = item.kind) {
                                     is MenuSearchItem.Kind.Settings -> nav.push(kind.route)
                                     is MenuSearchItem.Kind.Feature -> selectFeature(kind.item)
+                                    is MenuSearchItem.Kind.Remote -> nav.push(kind.entry.route())
+                                    is MenuSearchItem.Kind.EditAlarm -> {
+                                        nav.push(Route.Feature(TabItem.ALARMS))
+                                        if (Storage.alarms.value.any { it.id == kind.id }) nav.push(Route.EditAlarm(kind.id, isNew = false))
+                                    }
+                                    is MenuSearchItem.Kind.AddAlarm -> {
+                                        nav.push(Route.Feature(TabItem.ALARMS))
+                                        nav.push(Route.AddAlarm(kind.type))
+                                    }
                                     MenuSearchItem.Kind.ViewLog -> nav.push(Route.Log)
                                     MenuSearchItem.Kind.ShareLogs -> shareLogs()
                                     is MenuSearchItem.Kind.Link -> openLink(kind.url)
