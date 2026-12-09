@@ -8,7 +8,7 @@ plugins {
 }
 
 // The release version. versionCode grows with it (1.2.3 -> 10203), so every release installs over the one before.
-val lfVersion = "8.0.36"
+val lfVersion = "8.0.37"
 // The commit the APK is built from, sent with telemetry; empty when git or the repository is missing.
 val lfCommitSha: String = runCatching {
     providers.exec {
