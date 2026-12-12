@@ -7,12 +7,14 @@ import com.loopandlearn.loopfollow.helpers.UnitSettingsStore
 import com.loopandlearn.loopfollow.helpers.positionalDaysHours
 import com.loopandlearn.loopfollow.info.CarbMetric
 import com.loopandlearn.loopfollow.info.InfoDataSeparator
+import com.loopandlearn.loopfollow.info.InfoManager
 import com.loopandlearn.loopfollow.info.InfoType
 import com.loopandlearn.loopfollow.info.InsulinMetric
 import com.loopandlearn.loopfollow.storage.ObservableValue
 import com.loopandlearn.loopfollow.storage.Storage
 import com.loopandlearn.loopfollow.storage.UiColor
 import com.loopandlearn.loopfollow.ui.charts.ChartData
+import com.loopandlearn.loopfollow.watch.GlucoseBand
 import java.util.Calendar
 import kotlin.math.abs
 
@@ -60,11 +62,10 @@ fun MainEngine.retroSnapshot(date: Double): RetroSnapshot {
             else -> Localizer.toDisplayUnits(reading.sgv)
         }
         if (Storage.colorBGText.value) {
-            val (low, high) = UnitSettingsStore.effectiveThresholds()
-            bgColor = when {
-                reading.sgv >= high -> UiColor.YELLOW
-                reading.sgv <= low -> UiColor.RED
-                else -> UiColor.GREEN
+            bgColor = when (UnitSettingsStore.glucoseBand(reading.sgv.toDouble())) {
+                GlucoseBand.HIGH -> UiColor.YELLOW
+                GlucoseBand.LOW -> UiColor.RED
+                GlucoseBand.IN_RANGE -> UiColor.GREEN
             }
         }
         reading.direction?.let { directionText = bgDirectionGraphic(it) }
@@ -87,6 +88,14 @@ fun MainEngine.retroSnapshot(date: Double): RetroSnapshot {
     )
 }
 
+/**
+ * The basal rate the chart draws at [time]: each point holds until the next one in time order,
+ * so where a temp basal is replaced, the start of the new one wins over the end of the old one
+ * at the same time.
+ */
+internal fun retroBasalRate(time: Double, basal: List<BasalGraphPoint>): Double? =
+    basal.sortedBy { it.date }.lastOrNull { it.date <= time }?.basalRate
+
 private fun MainEngine.retroRows(date: Double, sample: DeviceStatusHistorySample?): Map<InfoType, RetroSnapshot.Row> {
     val rows = mutableMapOf<InfoType, RetroSnapshot.Row>()
     fun set(type: InfoType, value: String?, numeric: Double? = null) {
@@ -104,11 +113,18 @@ private fun MainEngine.retroRows(date: Double, sample: DeviceStatusHistorySample
         set(InfoType.PUMP, sample.reservoir?.let { cFormat(it, 0) + "U" }, sample.reservoir)
         set(InfoType.AUTOSENS, sample.sensitivityRatio?.let { cFormat(it * 100, 0) + "%" })
         set(InfoType.SMOOTHED_BG, sample.smoothedBG?.let { Localizer.formatQuantity(it) })
+        set(InfoType.INSULIN_ACTIVITY, sample.insulinActivity?.let { InfoManager.insulinActivityText(it) }, sample.insulinActivity)
         set(InfoType.UPDATED, Localizer.formatTimestampToLocalString(sample.date))
         set(InfoType.MIN_MAX, retroMinMax(sample.forecast))
         sample.loopOverride?.let { o ->
             val percent = o.multiplier?.let { cFormat(it * 100, 0) + "%" } ?: "100%"
             set(InfoType.OVERRIDE, "$percent (${Localizer.toDisplayUnits(o.minTarget)}-${Localizer.toDisplayUnits(o.maxTarget)})")
+        }
+    }
+
+    if (Storage.device.value == "Loop") {
+        loopInsulinActivity.lastOrNull { abs(it.date - date) <= LoopInsulinActivity.STEP / 2 }?.let {
+            set(InfoType.INSULIN_ACTIVITY, InfoManager.insulinActivityText(it.value), it.value)
         }
     }
 
@@ -153,7 +169,7 @@ private fun MainEngine.retroRows(date: Double, sample: DeviceStatusHistorySample
         set(type, live.value, live.numericValue)
     }
 
-    basalData.filter { it.date <= date }.maxByOrNull { it.date }?.basalRate?.let { rate ->
+    retroBasalRate(date, basalData)?.let { rate ->
         val actual = Localizer.formatToLocalizedString(rate, 2, 0)
         val scheduled = profileManager.basal(millis)
         set(InfoType.BASAL, if (scheduled != null && scheduled != actual) "$scheduled $arrow $actual" else actual)

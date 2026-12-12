@@ -4,11 +4,13 @@ import com.loopandlearn.loopfollow.helpers.LogManager
 import com.loopandlearn.loopfollow.helpers.nowSeconds
 import com.loopandlearn.loopfollow.nightscout.NightscoutUtils
 import com.loopandlearn.loopfollow.remote.APNSDelivery
+import com.loopandlearn.loopfollow.remote.RemoteCommandOrigin
 import com.loopandlearn.loopfollow.remote.RemoteCommandRefresh
 import com.loopandlearn.loopfollow.remote.RemoteSetupMessage
 import com.loopandlearn.loopfollow.remote.profiles.ScheduledProfileSwitch
 import com.loopandlearn.loopfollow.remote.profiles.TherapyProfileValues
 import com.loopandlearn.loopfollow.remote.uninterruptedSend
+import com.loopandlearn.loopfollow.remotecore.LoopCommandsCore
 import com.loopandlearn.loopfollow.settings.importexport.LogRedactor
 import com.loopandlearn.loopfollow.storage.Storage
 import kotlinx.serialization.json.JsonArray
@@ -37,6 +39,16 @@ class LoopAPNSPayload(
     val otp: String,
 ) {
     enum class Type { CARBS, BOLUS }
+
+    fun core() = com.loopandlearn.loopfollow.remotecore.LoopAPNSPayload(
+        type = if (type == Type.CARBS) com.loopandlearn.loopfollow.remotecore.LoopAPNSPayload.Type.CARBS else com.loopandlearn.loopfollow.remotecore.LoopAPNSPayload.Type.BOLUS,
+        carbsAmount = carbsAmount,
+        absorptionTime = absorptionTime,
+        foodType = foodType,
+        bolusAmount = bolusAmount,
+        consumedDate = consumedDate,
+        otp = otp,
+    )
 }
 
 /** Loop remote command payloads, matching Nightscout's loop.js format. */
@@ -44,36 +56,14 @@ class LoopAPNSPayload(
 // APNs, and Loop and its remote carb edit and profile customizations apply every command without it. Results arrive
 // through the Nightscout refresh.
 object LoopAPNSCommands {
-    fun commandHeader(otp: String, alert: String, now: Double): MutableMap<String, JsonElement> = linkedMapOf(
-        "otp" to JsonPrimitive(otp),
-        "remote-address" to JsonPrimitive("LoopFollow"),
-        "notes" to JsonPrimitive("Sent via LoopFollow APNS"),
-        "entered-by" to JsonPrimitive("LoopFollow"),
-        "sent-at" to JsonPrimitive(formatDateForAPNS(now)),
-        "expiration" to JsonPrimitive(formatDateForAPNS(now + 5 * 60)),
-        "alert" to JsonPrimitive(alert),
-    )
+    fun commandHeader(otp: String, alert: String, now: Double): MutableMap<String, JsonElement> = LoopCommandsCore.commandHeader(otp, alert, now)
 
-    fun carbsCommandPayload(payload: LoopAPNSPayload, now: Double = nowSeconds()): MutableMap<String, JsonElement> {
-        val carbsAmount = payload.carbsAmount ?: 0.0
-        val absorptionTime = payload.absorptionTime ?: 3.0
-        val fields = commandHeader(
-            payload.otp,
-            "Remote Carbs Entry: ${f1(carbsAmount)} grams\nAbsorption Time: ${f1(absorptionTime)} hours",
-            now,
-        )
-        fields["carbs-entry"] = number(carbsAmount)
-        fields["absorption-time"] = number(absorptionTime)
-        fields["start-time"] = JsonPrimitive(formatDateForAPNS(payload.consumedDate ?: now))
-        return fields
-    }
+    /** [knownThroughID] is the newest Nightscout treatment `_id` the sender had seen; Loop rejects the command when newer insulin or carbs exist. */
+    fun carbsCommandPayload(payload: LoopAPNSPayload, knownThroughID: String? = null, now: Double = nowSeconds()): MutableMap<String, JsonElement> =
+        LoopCommandsCore.carbsCommandPayload(payload.core(), knownThroughID, now)
 
-    fun bolusCommandPayload(payload: LoopAPNSPayload, now: Double = nowSeconds()): MutableMap<String, JsonElement> {
-        val bolusAmount = payload.bolusAmount ?: 0.0
-        val fields = commandHeader(payload.otp, "Remote Bolus Entry: ${f2(bolusAmount)} U", now)
-        fields["bolus-entry"] = number(bolusAmount)
-        return fields
-    }
+    fun bolusCommandPayload(payload: LoopAPNSPayload, knownThroughID: String? = null, now: Double = nowSeconds()): MutableMap<String, JsonElement> =
+        LoopCommandsCore.bolusCommandPayload(payload.core(), knownThroughID, now)
 
     fun carbsDeleteCommandPayload(syncIdentifier: String, otp: String, now: Double = nowSeconds()): MutableMap<String, JsonElement> {
         val fields = commandHeader(otp, "Remote Carbs Delete", now)
@@ -153,47 +143,16 @@ object LoopAPNSCommands {
     }
 
     /** Override commands need no one-time code. [duration] in seconds; 0 is indefinite. */
-    fun overridePayload(presetName: String, duration: Double?, now: Double = nowSeconds()): MutableMap<String, JsonElement> {
-        var alertText = "$presetName Temporary Override"
-        if (duration != null && duration > 0) {
-            val hours = (duration / 3600).toInt()
-            val minutes = ((duration % 3600) / 60).toInt()
-            alertText += if (hours > 0) " (${hours}h ${minutes}m)" else " (${minutes}m)"
-        }
-        val payload = overrideHeader(alertText, now)
-        payload["override-name"] = JsonPrimitive(presetName)
-        if (duration != null) payload["override-duration-minutes"] = JsonPrimitive((duration / 60).toInt())
-        return payload
-    }
+    fun overridePayload(presetName: String, duration: Double?, now: Double = nowSeconds()): MutableMap<String, JsonElement> =
+        LoopCommandsCore.overridePayload(presetName, duration, now)
 
-    fun cancelOverridePayload(now: Double = nowSeconds()): MutableMap<String, JsonElement> {
-        val payload = overrideHeader("Cancel Temporary Override", now)
-        payload["cancel-temporary-override"] = JsonPrimitive("true")
-        return payload
-    }
-
-    private fun overrideHeader(alert: String, now: Double): MutableMap<String, JsonElement> = linkedMapOf(
-        "remote-address" to JsonPrimitive("LoopFollow"),
-        "entered-by" to JsonPrimitive("LoopFollow"),
-        "sent-at" to JsonPrimitive(formatDateForAPNS(now)),
-        "expiration" to JsonPrimitive(formatDateForAPNS(now + 5 * 60)),
-        "alert" to JsonPrimitive(alert),
-    )
+    fun cancelOverridePayload(now: Double = nowSeconds()): MutableMap<String, JsonElement> = LoopCommandsCore.cancelOverridePayload(now)
 
     /** Wraps command fields in the push payload Loop expects (matching @parse/node-apn). */
-    fun apnsBody(payload: Map<String, JsonElement>): String = buildJsonObject {
-        put("aps", buildJsonObject {
-            put("alert", (payload["alert"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: "")
-            put("content-available", 1)
-            put("interruption-level", "time-sensitive")
-        })
-        for ((key, value) in payload) {
-            if (key != "alert" && key != "content-available" && key != "interruption-level") put(key, value)
-        }
-    }.toString()
+    fun apnsBody(payload: Map<String, JsonElement>): String = LoopCommandsCore.apnsBody(payload)
 
     /** ISO 8601 in UTC with milliseconds, like "2022-12-24T21:34:02.090Z". */
-    fun formatDateForAPNS(seconds: Double): String = NightscoutUtils.formatISO(seconds, fractional = true)
+    fun formatDateForAPNS(seconds: Double): String = LoopCommandsCore.formatDateForAPNS(seconds)
 }
 
 /** The same minute as [seconds], with the current second and millisecond, so Nightscout never sees two entries at the same instant. */
@@ -284,16 +243,16 @@ object LoopAPNSService {
     /** The size of the push [payload] makes. */
     fun pushSize(payload: Map<String, JsonElement>): Int = LoopAPNSCommands.apnsBody(payload).toByteArray(Charsets.UTF_8).size
 
-    suspend fun sendCarbsViaAPNS(payload: LoopAPNSPayload): String? {
-        val finalPayload = LoopAPNSCommands.carbsCommandPayload(payload)
+    suspend fun sendCarbsViaAPNS(payload: LoopAPNSPayload, origin: RemoteCommandOrigin): String? {
+        val finalPayload = LoopAPNSCommands.carbsCommandPayload(payload, origin.knownThroughID())
         log("Sending carbs: ${f1(payload.carbsAmount ?: 0.0)}g, absorption: ${f1(payload.absorptionTime ?: 3.0)}h")
         val error = sendRemoteCommand(finalPayload)
         if (error == null) RemoteCommandRefresh.commandSent(RemoteCommandRefresh.Change.Meal(payload.carbsAmount ?: 0.0, 0.0))
         return error
     }
 
-    suspend fun sendBolusViaAPNS(payload: LoopAPNSPayload): String? {
-        val finalPayload = LoopAPNSCommands.bolusCommandPayload(payload)
+    suspend fun sendBolusViaAPNS(payload: LoopAPNSPayload, origin: RemoteCommandOrigin): String? {
+        val finalPayload = LoopAPNSCommands.bolusCommandPayload(payload, origin.knownThroughID())
         log("Sending bolus: ${f2(payload.bolusAmount ?: 0.0)}U")
         val error = sendRemoteCommand(finalPayload)
         if (error == null) RemoteCommandRefresh.commandSent(RemoteCommandRefresh.Change.Bolus(payload.bolusAmount ?: 0.0))

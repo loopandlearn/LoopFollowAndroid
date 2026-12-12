@@ -46,6 +46,7 @@ sealed class Route {
     data object AddAlarm : Route()
     data class EditAlarm(val id: String, val isNew: Boolean) : Route()
     data object GeneralSettings : Route()
+    data object AppIconSettings : Route()
     data object TelemetryPreview : Route()
     data object TelemetryPrivacy : Route()
     data object GraphSettings : Route()
@@ -64,12 +65,16 @@ sealed class Route {
     data class TrioMealEdit(val meal: com.loopandlearn.loopfollow.engine.TrioMealTreatment) : Route()
     data class LoopCarbEdit(val carb: com.loopandlearn.loopfollow.engine.LoopCarbTreatment) : Route()
     data object RemoteSettings : Route()
-    data object TrioBolus : Route()
-    data object TrioMeal : Route()
+    /** [origin] keeps the treatments marker from when the screen opened. */
+    class TrioBolus(val origin: com.loopandlearn.loopfollow.remote.RemoteCommandScreenOrigin = com.loopandlearn.loopfollow.remote.RemoteCommandScreenOrigin()) : Route()
+    /** [origin] keeps the treatments marker from when the screen opened. */
+    class TrioMeal(val origin: com.loopandlearn.loopfollow.remote.RemoteCommandScreenOrigin = com.loopandlearn.loopfollow.remote.RemoteCommandScreenOrigin()) : Route()
     data object TrioOverride : Route()
     data object TrioTempTarget : Route()
-    data object LoopBolus : Route()
-    data object LoopCarbs : Route()
+    /** [origin] keeps the treatments marker from when the screen opened. */
+    class LoopBolus(val origin: com.loopandlearn.loopfollow.remote.RemoteCommandScreenOrigin = com.loopandlearn.loopfollow.remote.RemoteCommandScreenOrigin()) : Route()
+    /** [origin] keeps the treatments marker from when the screen opened. */
+    class LoopCarbs(val origin: com.loopandlearn.loopfollow.remote.RemoteCommandScreenOrigin = com.loopandlearn.loopfollow.remote.RemoteCommandScreenOrigin()) : Route()
     data object LoopOverrides : Route()
     data class TherapyProfiles(val remote: com.loopandlearn.loopfollow.remote.profiles.ProfileRemote) : Route()
     data class TherapyProfilePreview(val remote: com.loopandlearn.loopfollow.remote.profiles.ProfileRemote, val name: String) : Route()
@@ -128,8 +133,8 @@ fun TabRoot(item: TabItem, nav: NavStack) {
 }
 
 @Composable
-fun MenuRoot(nav: NavStack) {
-    StackHost(nav) { MenuScreen(nav) }
+fun MenuRoot(nav: NavStack, searchText: androidx.compose.runtime.MutableState<String>) {
+    StackHost(nav) { MenuScreen(nav, searchText) }
 }
 
 @Composable
@@ -170,6 +175,7 @@ private fun RouteContent(route: Route, nav: NavStack) {
         Route.AddAlarm -> AddAlarmScreen(nav)
         is Route.EditAlarm -> AlarmEditorScreen(nav, route.id, route.isNew)
         Route.GeneralSettings -> com.loopandlearn.loopfollow.ui.settings.GeneralSettingsScreen(nav, onBack = { nav.pop() })
+        Route.AppIconSettings -> com.loopandlearn.loopfollow.ui.settings.AppIconSettingsScreen(onBack = { nav.pop() })
         Route.TelemetryPreview -> com.loopandlearn.loopfollow.ui.settings.TelemetryPreviewScreen(onBack = { nav.pop() })
         Route.TelemetryPrivacy -> com.loopandlearn.loopfollow.ui.settings.TelemetryPrivacyScreen(onBack = { nav.pop() })
         Route.GraphSettings -> com.loopandlearn.loopfollow.ui.settings.GraphSettingsScreen(onBack = { nav.pop() })
@@ -207,12 +213,12 @@ private fun RouteContent(route: Route, nav: NavStack) {
             nav.pop()
         })
         Route.RemoteSettings -> com.loopandlearn.loopfollow.ui.remote.RemoteSettingsScreen(onBack = { nav.pop() }, onImportExport = { nav.push(Route.ImportExportSettings) })
-        Route.TrioBolus -> com.loopandlearn.loopfollow.ui.remote.TrioBolusScreen(onBack = { nav.pop() })
-        Route.TrioMeal -> com.loopandlearn.loopfollow.ui.remote.TrioMealScreen(onBack = { nav.pop() })
+        is Route.TrioBolus -> com.loopandlearn.loopfollow.ui.remote.TrioBolusScreen(route.origin, onBack = { nav.pop() })
+        is Route.TrioMeal -> com.loopandlearn.loopfollow.ui.remote.TrioMealScreen(route.origin, onBack = { nav.pop() })
         Route.TrioOverride -> com.loopandlearn.loopfollow.ui.remote.TrioOverrideScreen(onBack = { nav.pop() })
         Route.TrioTempTarget -> com.loopandlearn.loopfollow.ui.remote.TrioTempTargetScreen(onBack = { nav.pop() })
-        Route.LoopBolus -> com.loopandlearn.loopfollow.ui.remote.LoopBolusScreen(onBack = { nav.pop() })
-        Route.LoopCarbs -> com.loopandlearn.loopfollow.ui.remote.LoopCarbsScreen(onBack = { nav.pop() })
+        is Route.LoopBolus -> com.loopandlearn.loopfollow.ui.remote.LoopBolusScreen(route.origin, onBack = { nav.pop() })
+        is Route.LoopCarbs -> com.loopandlearn.loopfollow.ui.remote.LoopCarbsScreen(route.origin, onBack = { nav.pop() })
         Route.LoopOverrides -> com.loopandlearn.loopfollow.ui.remote.LoopOverridePresetsScreen(onBack = { nav.pop() })
         is Route.TherapyProfiles -> com.loopandlearn.loopfollow.ui.remote.TherapyProfilesScreen(route.remote, nav, onBack = { nav.pop() })
         is Route.TherapyProfilePreview -> com.loopandlearn.loopfollow.ui.remote.TherapyProfilePreviewScreen(route.remote, route.name, nav, onBack = { nav.pop() })

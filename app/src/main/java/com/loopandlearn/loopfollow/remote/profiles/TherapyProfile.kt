@@ -172,12 +172,17 @@ data class ScheduledProfileSwitch(
 }
 
 /** A therapy profile from the Nightscout profile store of Loop or Trio. */
-class TherapyProfile(val name: String, store: NSProfile.Store, documentUnits: String = TherapyProfileValues.MGDL) {
+class TherapyProfile(
+    val name: String,
+    store: NSProfile.Store,
+    documentUnits: String = TherapyProfileValues.MGDL,
+    uploadedFingerprint: String? = null,
+) {
     val values: TherapyProfileValues
 
     /**
-     * Fingerprint of the store entry as uploaded. Commands that act on an existing profile send it so the
-     * phone only acts when its profile still has these values.
+     * Fingerprint of the store entry: the uploader's when it sends one, else computed from the values. Commands that
+     * act on an existing profile send it so the phone only acts when its profile still has these values.
      */
     val fingerprint: String
 
@@ -199,7 +204,7 @@ class TherapyProfile(val name: String, store: NSProfile.Store, documentUnits: St
             targetLow.zip(targetHigh).map { (low, high) -> ProfileRangeItem(low.seconds, low.value, high.value) },
         )
         isWellFormed = targetLow.isNotEmpty() && targetLow.size == targetHigh.size && targetLow.zip(targetHigh).all { (l, h) -> l.seconds == h.seconds }
-        fingerprint = TherapyProfileValues.fingerprint(basal, carbRatio, sensitivity, targetLow, targetHigh)
+        fingerprint = uploadedFingerprint ?: TherapyProfileValues.fingerprint(basal, carbRatio, sensitivity, targetLow, targetHigh)
     }
 
     val isDefault: Boolean get() = isDefaultName(name)
@@ -229,7 +234,14 @@ class TherapyProfile(val name: String, store: NSProfile.Store, documentUnits: St
         /** Every profile in a profile document, Default first, then by name. Trio's `default` entry is named Default, which Trio's commands also accept. */
         fun profiles(profile: NSProfile): List<TherapyProfile> =
             profile.store
-                .map { (key, store) -> TherapyProfile(if (isDefaultName(key)) DEFAULT_NAME else key, store, profile.units.ifBlank { TherapyProfileValues.MGDL }) }
+                .map { (key, store) ->
+                    TherapyProfile(
+                        if (isDefaultName(key)) DEFAULT_NAME else key,
+                        store,
+                        profile.units.ifBlank { TherapyProfileValues.MGDL },
+                        profile.profileFingerprints?.get(key),
+                    )
+                }
                 .sortedWith { a, b ->
                     if (a.isDefault != b.isDefault) {
                         if (a.isDefault) -1 else 1

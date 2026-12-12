@@ -1,6 +1,7 @@
 package com.loopandlearn.loopfollow.alarm
 
 import com.loopandlearn.loopfollow.storage.Observable
+import com.loopandlearn.loopfollow.watch.GlucoseDisplayPrecision
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -14,6 +15,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import java.util.Calendar
 import java.util.UUID
 
 /** Categorizes alarms, prioritized in the order they appear here. */
@@ -328,7 +330,16 @@ data class AlarmConfiguration(
     val ignoreZeroBG: Boolean = true,
     val autoSnoozeCGMStart: Boolean = false,
     val enableVolumeButtonSnooze: Boolean = false,
-)
+) {
+    /** Night runs from [nightStart] up to the next [dayStart], wrapping past midnight when [nightStart] is later in the day. */
+    fun isNight(now: Double): Boolean {
+        val cal = Calendar.getInstance().apply { timeInMillis = (now * 1000).toLong() }
+        val nowMin = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        val day = dayStart.minutesSinceMidnight
+        val night = nightStart.minutesSinceMidnight
+        return if (night >= day) nowMin >= night || nowMin < day else nowMin >= night && nowMin < day
+    }
+}
 
 /** A future-dated carb entry whose scheduled time has not yet arrived. */
 @Serializable
@@ -367,4 +378,10 @@ data class AlarmData(
     val batteryHistory: List<BatterySample>,
     val recentCarbs: List<CarbSample>,
     val dbSizePercentage: Double?,
-)
+    /** Unit the BG alarms compare in: true for mmol/L, false for mg/dL; null uses the selected unit. */
+    val mmol: Boolean? = null,
+) {
+    /** Rounds a mg/dL value to the precision shown on screen in the alarm's unit, so a threshold and a reading that display the same compare equal. */
+    fun toDisplayPrecision(mgdl: Double): Double =
+        GlucoseDisplayPrecision.toDisplayPrecision(mgdl, mmol ?: com.loopandlearn.loopfollow.helpers.UnitSettingsStore.isMmol)
+}

@@ -1,6 +1,7 @@
 package com.loopandlearn.loopfollow.engine
 
 import com.loopandlearn.loopfollow.service.OngoingNotification
+import com.loopandlearn.loopfollow.watch.DeviceStatusSummary
 
 import com.loopandlearn.loopfollow.helpers.Globals
 import com.loopandlearn.loopfollow.helpers.InsulinFormatter
@@ -60,10 +61,16 @@ fun MainEngine.clearOpenAPSPredictionGraph() {
     updatePredictionGraph()
 }
 
+/** Loads the newest record with loop data, and the newest record of any kind when the last day has none. */
 fun MainEngine.webLoadNSDeviceStatus() {
     scope.launch {
         val records = try {
-            NightscoutUtils.executeRequest(EventType.DEVICE_STATUS, mapOf("count" to "1"))
+            val loopRecords = NightscoutUtils.executeRequest(EventType.DEVICE_STATUS, DeviceStatusSummary.loopRecordQuery(nowSeconds()))
+            if ((loopRecords as? kotlinx.serialization.json.JsonArray)?.isEmpty() == true) {
+                NightscoutUtils.executeRequest(EventType.DEVICE_STATUS, DeviceStatusSummary.LATEST_RECORD_QUERY)
+            } else {
+                loopRecords
+            }
         } catch (_: Exception) {
             handleDeviceStatusError()
             return@launch
@@ -124,6 +131,25 @@ fun MainEngine.updateDeviceStatusDisplay(jsonDeviceStatus: List<JsonObject>) {
 
     Observable.previousAlertLastLoopTime.value = Observable.alertLastLoopTime.value
 
+    Observable.trioIdleCycle.value = LastLoopTime.trioIdleCycle(lastDeviceStatus, nowSeconds())
+    Observable.trioEnactedTime.value = LastLoopTime.trioEnactedTime(lastDeviceStatus)
+    LastLoopTime.trioTempRequest(lastDeviceStatus)?.let { request ->
+        if (request > (Observable.trioTempRequest.value ?: 0.0)) Observable.trioTempRequest.value = request
+    }
+    val loopTime = listOfNotNull(
+        LastLoopTime.resolve(lastDeviceStatus),
+        LastLoopTime.trioCycleDuringTemp(
+            Observable.trioIdleCycle.value,
+            Observable.trioRunningTemp.value,
+            Observable.trioEnactedTime.value,
+            Observable.trioTempRequest.value,
+        ),
+    ).maxOrNull()
+    if (loopTime != null && loopTime > (Observable.alertLastLoopTime.value ?: 0.0)) {
+        Observable.alertLastLoopTime.value = loopTime
+        Storage.lastLoopTime.value = loopTime
+    }
+
     val lastPumpRecord = lastDeviceStatus.obj("pump")
     if (lastPumpRecord != null) {
         val bolusIncrement = lastPumpRecord.double("bolusIncrement")
@@ -139,12 +165,6 @@ fun MainEngine.updateDeviceStatusDisplay(jsonDeviceStatus: List<JsonObject>) {
 
         val lastPumpTime = lastPumpRecord.string("clock")?.let { NightscoutUtils.parseISO(it) }
         if (lastPumpTime != null) {
-            val storedTime = Observable.alertLastLoopTime.value ?: 0.0
-            if (lastPumpTime > storedTime) {
-                Observable.alertLastLoopTime.value = lastPumpTime
-                Storage.lastLoopTime.value = lastPumpTime
-            }
-
             val reservoir = PumpReservoirResolver.resolve(
                 reservoir = lastPumpRecord.double("reservoir"),
                 pumpID = lastPumpRecord.string("pumpID"),
@@ -216,15 +236,6 @@ fun MainEngine.updateDeviceStatusDisplay(jsonDeviceStatus: List<JsonObject>) {
     // Loop
     val lastLoopRecord = lastDeviceStatus.obj("loop")
     if (lastLoopRecord != null) {
-        // Some pumps report no pump.clock; fall back to the loop cycle timestamp.
-        if (lastPumpRecord?.string("clock") == null) {
-            val loopTimestamp = lastLoopRecord.string("timestamp")?.let { NightscoutUtils.parseISO(it) }
-            if (loopTimestamp != null && loopTimestamp > (Observable.alertLastLoopTime.value ?: 0.0)) {
-                Observable.alertLastLoopTime.value = loopTimestamp
-                Storage.lastLoopTime.value = loopTimestamp
-            }
-        }
-
         deviceStatusLoop(lastLoopRecord)
 
         var oText = ""
@@ -402,16 +413,23 @@ private fun MainEngine.setLoopStatus(text: String) {
     Observable.loopStatusText.value = text
 }
 
+private fun MainEngine.clearOpenAPSInsulinActivity() {
+    insulinForecast = null
+    infoManager.clear(InfoType.INSULIN_ACTIVITY)
+}
+
 private fun MainEngine.deviceStatusOpenAPS(lastDeviceStatus: JsonObject, lastLoopRecord: JsonObject) {
     Storage.device.value = lastDeviceStatus.string("device") ?: ""
     if (lastLoopRecord.hasNonNull("failureReason")) {
         setLoopStatus("X")
+        clearOpenAPSInsulinActivity()
         return
     }
 
     val enactedOrSuggested = lastLoopRecord.obj("suggested") ?: lastLoopRecord.obj("enacted")
     if (enactedOrSuggested == null) {
         setLoopStatus("↻")
+        clearOpenAPSInsulinActivity()
         return
     }
 
@@ -459,6 +477,9 @@ private fun MainEngine.deviceStatusOpenAPS(lastDeviceStatus: JsonObject, lastLoo
         latestIOB = iobMetric
         Observable.iobText.value = iobMetric.formattedValue()
     }
+    insulinForecast = InsulinForecast.parseOpenAPS(lastLoopRecord)
+    val activity = lastLoopRecord.obj("iob")?.double("activity")
+    if (activity != null) infoManager.updateInsulinActivity(activity * 60) else infoManager.clear(InfoType.INSULIN_ACTIVITY)
 
     // COB, falling back to the reason string.
     val cobMetric = CarbMetric.from(enactedOrSuggested, "COB")

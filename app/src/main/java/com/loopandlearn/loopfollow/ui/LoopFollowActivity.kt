@@ -44,7 +44,7 @@ import com.loopandlearn.loopfollow.ui.theme.LoopFollowTheme
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 
-class MainActivity : FragmentActivity() {
+class LoopFollowActivity : FragmentActivity() {
     /** True while the keyguard is up; the app then shows only the Snoozer for an active alarm. */
     private val keyguardLocked = mutableStateOf(false)
 
@@ -90,7 +90,6 @@ class MainActivity : FragmentActivity() {
         setContent {
             LoopFollowTheme {
                 val onboarded by Storage.hasCompletedOnboarding.flow.collectAsStateWithLifecycle()
-                val telemetryDecided by Storage.telemetryConsentDecisionMade.flow.collectAsStateWithLifecycle()
                 val alarmId by Observable.currentAlarm.flow.collectAsStateWithLifecycle()
                 if (keyguardLocked.value && alarmId != null) {
                     androidx.compose.foundation.layout.Box(
@@ -101,8 +100,6 @@ class MainActivity : FragmentActivity() {
                 MainTabView()
                 when {
                     !onboarded -> com.loopandlearn.loopfollow.ui.onboarding.OnboardingScreen(onClose = {})
-                    // Telemetry consent first; the notification request follows once it is decided.
-                    !telemetryDecided -> com.loopandlearn.loopfollow.ui.settings.TelemetryConsentScreen()
                     else -> com.loopandlearn.loopfollow.ui.onboarding.RequestNotificationsIfUndecided()
                 }
             }
@@ -170,6 +167,7 @@ fun MainTabView() {
 
     val stacks = remember { HashMap<Int, NavStack>() }
     fun stackFor(index: Int) = stacks.getOrPut(index) { NavStack() }
+    val menuSearchText = remember { mutableStateOf("") }
 
     val currentStack = stackFor(selectedTab)
     BackHandler(enabled = currentStack.canPop) { currentStack.pop() }
@@ -186,7 +184,7 @@ fun MainTabView() {
             if (selectedTab < orderedItems.size && selectedTab < 4) {
                 TabRoot(orderedItems[selectedTab], stackFor(selectedTab))
             } else {
-                MenuRoot(stackFor(4))
+                MenuRoot(stackFor(4), menuSearchText)
             }
         }
         NavigationBar(containerColor = if (colors.isDark) Color(0xFF121212) else Color(0xFFF7F7F7)) {

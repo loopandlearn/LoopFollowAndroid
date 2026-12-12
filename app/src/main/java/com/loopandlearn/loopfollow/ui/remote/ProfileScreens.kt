@@ -54,6 +54,7 @@ import com.loopandlearn.loopfollow.helpers.LogManager
 import com.loopandlearn.loopfollow.remote.AuthResult
 import com.loopandlearn.loopfollow.remote.AuthService
 import com.loopandlearn.loopfollow.remote.RemoteCommandMessage
+import com.loopandlearn.loopfollow.remote.RemoteCommandRefresh
 import com.loopandlearn.loopfollow.remote.APNSDelivery
 import com.loopandlearn.loopfollow.remote.profiles.EditableSegment
 import com.loopandlearn.loopfollow.remote.profiles.ProfileCommand
@@ -319,6 +320,10 @@ private fun LazyListScope.profileValuesSection(
     expandedID: String? = null,
     onExpand: (String?) -> Unit = {},
     onChange: ((List<EditableSegment>) -> Unit)? = null,
+    /** True while the schedule keeps the values of the stored profile, which may be saved unchanged although they no longer fit the limits. */
+    isUnchanged: Boolean = false,
+    /** True when the schedule belongs to the active profile. */
+    isActiveProfile: Boolean = false,
 ) {
     val editable = limits != null && onChange != null
     val isRange = kind.isRange && !singleTarget
@@ -363,7 +368,15 @@ private fun LazyListScope.profileValuesSection(
                         FormText("${ProfileValueFormat.segmentText(segment, kind, limits, units, singleTarget)} $unitText", color = statusColor(status))
                     }
                     when (status) {
-                        ProfileValueStatus.NOT_ALLOWED -> Text("Outside what is allowed. Change this value before sending.", fontSize = 12.sp, color = colors.red)
+                        ProfileValueStatus.NOT_ALLOWED -> Text(
+                            when {
+                                !isUnchanged -> "Outside what is allowed. Change this value before sending."
+                                isActiveProfile -> "Outside what is allowed now. Once another profile is activated, this one can't be activated again until this value is changed."
+                                else -> "Outside what is allowed now. The profile can't be activated until this value is changed."
+                            },
+                            fontSize = 12.sp,
+                            color = colors.red,
+                        )
                         ProfileValueStatus.OUTSIDE_RECOMMENDED -> Text("Unusual value. Double-check it.", fontSize = 12.sp, color = colors.orange)
                         ProfileValueStatus.OK -> {}
                     }
@@ -428,6 +441,7 @@ private fun LazyListScope.profileValuesSection(
 fun TherapyProfilesScreen(remote: ProfileRemote, nav: NavStack, onBack: () -> Unit) {
     val colors = LocalAppColors.current
     val profileSet by TherapyProfiles.current.flow.collectAsStateWithLifecycle()
+    val waitingSwitch by RemoteCommandRefresh.waitingProfileSwitch.flow.collectAsStateWithLifecycle()
     val commands = acceptedCommands(remote)
     val canSave = remote.supports(ProfileCommandKind.SAVE, commands)
     LaunchedEffect(Unit) { TherapyProfiles.refresh() }
@@ -440,13 +454,30 @@ fun TherapyProfilesScreen(remote: ProfileRemote, nav: NavStack, onBack: () -> Un
             noteSection(DOSING_NOTE)
             val set = profileSet
             if (set != null && visibleProfiles(set).isNotEmpty()) {
-                formSection(header = "Profiles", footer = set.uploadedAt?.let { "Uploaded by ${remote.appName} ${DateTimeUtils.formattedDate(it)}." }) {
+                // ANDROID-DEVIATION: a sent switch shows as waiting for up to two minutes, until the uploaded profiles
+                // show it active; Android gets no reply, so there is no confirmed, refused or no-reply state.
+                val waiting = visibleProfiles(set).firstOrNull { it.name == waitingSwitch && !set.isActive(it) }
+                val footer = listOfNotNull(
+                    waiting?.let {
+                        "The switch to “${it.name}” was sent. The list shows it as active once ${remote.appName} uploads it. " +
+                            "Until then ${remote.appName} may still be dosing with the profile marked Active."
+                    },
+                    set.uploadedAt?.let { "Uploaded by ${remote.appName} ${DateTimeUtils.formattedDate(it)}." },
+                ).joinToString("\n").ifEmpty { null }
+                formSection(header = "Profiles", footer = footer) {
                     visibleProfiles(set).forEachIndexed { i, profile ->
                         if (i > 0) FormDivider()
                         FormRow(onClick = { nav.push(Route.TherapyProfilePreview(remote, profile.name)) }) {
                             FormText(profile.name, modifier = Modifier.weight(1f))
+                            if (ProfileValidation.activationProblems(profile, set.limits).isNotEmpty()) {
+                                Text("Outside Limits", fontSize = 12.sp, color = colors.orange)
+                                Spacer(Modifier.width(4.dp))
+                            }
                             if (set.isActive(profile)) {
                                 Text("Active", fontSize = 12.sp, color = colors.green)
+                                Spacer(Modifier.width(4.dp))
+                            } else if (profile == waiting) {
+                                Text("Sent, waiting for ${remote.appName}", fontSize = 12.sp, color = colors.secondaryText)
                                 Spacer(Modifier.width(4.dp))
                             }
                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = colors.gray.copy(alpha = 0.6f))
@@ -555,7 +586,8 @@ fun TherapyProfilePreviewScreen(remote: ProfileRemote, name: String, nav: NavSta
     }
 
     // ANDROID-DEVIATION: A sent command shows "Command Sent" and returns to the list, where the change shows once the
-    // app uploads its profiles; Android cannot receive the app's reply push, so there is no waiting state or reply alert.
+    // app uploads its profiles; Android cannot receive the app's reply push, so the send button has no waiting state and
+    // there is no reply alert.
     fun send(kind: ProfileCommandKind, fingerprint: String) {
         val current = TherapyProfiles.current.value?.profile(name) ?: return
         if (current.fingerprint != fingerprint) {
@@ -594,12 +626,41 @@ fun TherapyProfilePreviewScreen(remote: ProfileRemote, name: String, nav: NavSta
         val activeProfile = set.activeProfile
         val activationIncreases = if (!isActive && activeProfile != null) ProfileInsulinComparison.increases(activeProfile.values, profile.values) else emptyList()
         val editBlocker = ProfileEditing.blocker(profile, set.limits, remote)
+        // Why the app would refuse to activate this profile under the limits it shared.
+        val activationProblems = ProfileValidation.activationProblems(profile, set.limits)
+        // The note for the activation confirmation: the target is outside the limits, or the active profile itself
+        // no longer fits them.
+        val activationLimitsText: String? = when {
+            activationProblems.isNotEmpty() -> "This profile is outside the limits ${remote.appName} shared, so ${remote.appName} will likely refuse it."
+            !isActive && activeProfile != null && ProfileValidation.activationProblems(activeProfile, set.limits).isNotEmpty() -> {
+                val blocked = ProfileEditing.blocker(activeProfile, set.limits, remote) != null
+                "${activeProfile.name} no longer fits the limits ${remote.appName} shared, so ${remote.appName} would refuse to activate it again" +
+                    if (blocked) "." else " until it is edited."
+            }
+            else -> null
+        }
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f)) {
                 FormList {
                     formSection(footer = "${remote.appName} writes the basal rates to the pump when the profile is activated.") {
                         FormRow {
                             FormText(if (isActive) "This is the active profile. ${remote.appName} doses insulin with these values." else "Review the profile before activating it in ${remote.appName}.")
+                        }
+                        if (activationProblems.isNotEmpty()) {
+                            FormDivider()
+                            IconMessage(
+                                Icons.Filled.Warning,
+                                if (isActive) {
+                                    "This profile no longer fits the limits ${remote.appName} shared. It stays active, but once another profile is activated, ${remote.appName} would refuse to activate it again" +
+                                        if (editBlocker == null) " until it is edited." else "."
+                                } else {
+                                    "${remote.appName} would refuse to activate this profile under the limits it shared." + if (editBlocker == null) " Edit it to fit them first." else ""
+                                },
+                                colors.orange,
+                            )
+                            for (problem in activationProblems) {
+                                Text(problem, fontSize = 13.sp, color = colors.secondaryText, modifier = Modifier.fillMaxWidth().padding(start = 44.dp, end = 16.dp, bottom = 6.dp))
+                            }
                         }
                         if (activationIncreases.isNotEmpty() && activeProfile != null) {
                             FormDivider()
@@ -656,6 +717,7 @@ fun TherapyProfilePreviewScreen(remote: ProfileRemote, name: String, nav: NavSta
                         "Activate $name in ${remote.appName}?",
                         "${remote.appName} replaces its correction range, carb ratios, basal rates and insulin sensitivities with these values and writes the basal rates to the pump. Dosing changes right away." +
                             (ScheduledSwitches.holdText(set.scheduledSwitches)?.let { " $it" } ?: "") +
+                            (activationLimitsText?.let { " $it" } ?: "") +
                             moreInsulinSentence(activationIncreases, activeProfile?.name ?: ""),
                         confirmTitle = "Activate",
                         onConfirm = { send(ProfileCommandKind.ACTIVATE, fingerprint) },
@@ -737,7 +799,11 @@ class ProfileEditSession(
     val nameProblem: String?
         get() = if (!isNew) null else ProfileValidation.countProblem(profileSet.profiles.size) ?: ProfileValidation.nameProblem(name, profileSet.profiles.map { it.name })
 
-    val problems: List<String> get() = editableLimits?.let { ProfileValidation.problems(draft.values, it) } ?: emptyList()
+    /** The schedules the draft changes; every schedule for a new profile. */
+    val changedSchedules: Set<ProfileScheduleKind>
+        get() = if (isNew) ProfileScheduleKind.entries.toSet() else ProfileValidation.changedSchedules(source.values, draft.values, remote.hasSingleTarget)
+
+    val problems: List<String> get() = editableLimits?.let { ProfileValidation.problems(draft.values, it, changedSchedules) } ?: emptyList()
 
     val hasChanges: Boolean get() = draft.values != ProfileDraft.of(source.values, remote.hasSingleTarget).values
 
@@ -799,6 +865,8 @@ fun ProfileEditorScreen(session: ProfileEditSession, nav: NavStack) {
                     session.expandedID,
                     onExpand = { session.expandedID = it },
                     onChange = { session.draft = session.draft.with(kind, it) },
+                    isUnchanged = kind !in session.changedSchedules,
+                    isActiveProfile = session.isEditingActive,
                 )
             }
             problemsSection("Fix Before Sending", session.problems)
@@ -833,7 +901,8 @@ fun ProfileReviewScreen(
     val increases = remember(command) { ProfileInsulinComparison.increases(baseline.values, values) }
     val pushSize = remember(command) { ProfileCommands.pushSize(command, remote) }
     val isTooLarge = (pushSize ?: 0) > ProfilePushSize.reviewLimit(remote)
-    val problems = limits?.let { ProfileValidation.problems(command, it) } ?: listOf("Profiles can not be changed without the limits from ${remote.appName}.")
+    val problems = limits?.let { ProfileValidation.problems(command, it, remote.hasSingleTarget) } ?: listOf("Profiles can not be changed without the limits from ${remote.appName}.")
+    val leavesSchedulesOutsideLimits = ProfileValidation.unchangedProblems(command, limits, remote.hasSingleTarget).isNotEmpty()
     val isRename = command.isRename
     // True when the command changes the values the phone doses with as soon as it arrives. A rename keeps the values.
     val appliesNow = isActive && !isRename
@@ -913,6 +982,14 @@ fun ProfileReviewScreen(
                         if (appliesNow) {
                             FormDivider()
                             ActiveProfileWarning(remote)
+                        }
+                        if (leavesSchedulesOutsideLimits) {
+                            FormDivider()
+                            IconMessage(
+                                Icons.Filled.Warning,
+                                "Schedules this change leaves alone stay outside the limits ${remote.appName} shared, so ${remote.appName} would refuse to activate this profile until they are changed too.",
+                                colors.orange,
+                            )
                         }
                         if (increases.isNotEmpty()) {
                             FormDivider()

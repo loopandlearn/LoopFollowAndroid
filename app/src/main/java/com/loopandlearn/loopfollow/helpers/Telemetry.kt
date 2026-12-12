@@ -1,12 +1,19 @@
 package com.loopandlearn.loopfollow.helpers
 
 import android.os.Build
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
 import com.loopandlearn.loopfollow.BuildConfig
 import com.loopandlearn.loopfollow.engine.TaskID
 import com.loopandlearn.loopfollow.engine.TaskScheduler
 import com.loopandlearn.loopfollow.nightscout.NightscoutUtils
 import com.loopandlearn.loopfollow.storage.Storage
 import com.loopandlearn.loopfollow.storage.storageValue
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -18,22 +25,82 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.serializer
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import java.util.UUID
-import java.util.concurrent.TimeUnit
 
+/**
+ * Serializes send decisions across the launch, foreground and scheduler
+ * triggers. [isSending] stays set while the operation is suspended on network work.
+ */
+class TelemetrySendGate {
+    private val isSending = AtomicBoolean(false)
+
+    suspend fun runIfEligible(
+        now: Long,
+        lastSentAt: Long?,
+        lastAttemptAt: Long?,
+        minimumInterval: Long,
+        retryInterval: Long,
+        force: Boolean = false,
+        operation: suspend () -> Boolean,
+        onAttempt: () -> Unit = {},
+        onSuccess: () -> Unit = {},
+    ): Boolean {
+        if (!force && !isOverdue(now, lastSentAt, minimumInterval)) return false
+        if (!isOverdue(now, lastAttemptAt, retryInterval)) return false
+        if (!isSending.compareAndSet(false, true)) return false
+        try {
+            onAttempt()
+            val succeeded = operation()
+            if (succeeded) onSuccess()
+            return succeeded
+        } finally {
+            isSending.set(false)
+        }
+    }
+
+    companion object {
+        fun isOverdue(now: Long, lastSentAt: Long?, minimumInterval: Long): Boolean =
+            lastSentAt == null || now - lastSentAt >= minimumInterval
+    }
+}
+
+/** [url] with the trigger reason and the previous attempt's failure category as query parameters. */
+fun telemetryRequestURL(url: String, reason: TelemetryClient.SendReason, lastFailureReason: String?): HttpUrl? {
+    val builder = url.toHttpUrlOrNull()?.newBuilder() ?: return null
+    builder.addQueryParameter("reason", reason.raw)
+    if (!lastFailureReason.isNullOrEmpty()) builder.addQueryParameter("lastFailureReason", lastFailureReason)
+    return builder.build()
+}
+
+/**
+ * Opt-out anonymous usage check-in. Sends the payload from [buildPayload] at
+ * most once every 24 hours, plus once after a new build is installed. Installs
+ * that turned sharing off send nothing.
+ */
 object TelemetryClient {
+    enum class SendReason(val raw: String) {
+        BACKGROUND("background"),
+        BUILD_CHANGE("build_change"),
+        COLD_LAUNCH("cold_launch"),
+        FOREGROUND("foreground"),
+        OPT_IN("opt_in"),
+        TIMER("timer"),
+    }
+
     private const val ENDPOINT = "https://lf.bjorkert.se/api/telemetry/checkin"
     private const val WEEKLY_INTERVAL = 7 * 24 * 60 * 60 * 1000L
     private const val DAILY_INTERVAL = 24 * 60 * 60 * 1000L
-    private const val RETRY_DELAY = 60 * 1000L
+    private const val RETRY_INTERVAL = 60 * 60 * 1000L
 
     // ANDROID-DEVIATION: Debug builds can point check-ins at a local test server; release builds always use lf.bjorkert.se.
     private val debugURL = storageValue("debugTelemetryURL", "")
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val sendGate = TelemetrySendGate()
 
     private val client by lazy {
         NightscoutUtils.client.newBuilder().callTimeout(15, TimeUnit.SECONDS).build()
@@ -50,14 +117,9 @@ object TelemetryClient {
      */
     private const val writeToken = "RsEDJ8RoOs7HHZ_XGOdI1sY3Yuv6iPnRRk7tg-NlCAg"
 
-    /**
-     * Identifies the running build for the after-update ping.
-     *
-     * ANDROID-DEVIATION: Version name, version code and build date identify the
-     * build; the Android build carries no commit SHA.
-     */
+    /** Version, build date and commit: the fields the server keys a build on. */
     val buildIdentifier: String
-        get() = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) ${BuildConfig.BUILD_DATE}"
+        get() = "${BuildConfig.VERSION_NAME}|${BuildConfig.BUILD_DATE}|${BuildConfig.COMMIT_SHA}"
 
     /**
      * Records a cold launch in a sliding 7-day window of timestamps. Called on
@@ -69,12 +131,14 @@ object TelemetryClient {
         Storage.telemetryColdLaunchTimes.value = Storage.telemetryColdLaunchTimes.value.filter { it >= cutoff } + now
     }
 
-    /** True when the running build differs from the one recorded at the last successful send. */
+    /** True until a send succeeds on the running build. */
     fun buildChangedSinceLastSend(): Boolean = Storage.telemetryLastSentBuild.value != buildIdentifier
 
     /**
-     * Called on every process start: records the cold launch, sends one ping
-     * right away after an app update, then starts the daily schedule.
+     * Called on every process start: records the cold launch, sends at once when
+     * the build changed since the last successful send, otherwise runs the daily
+     * overdue check, then arms the scheduler. Each return to the foreground
+     * repeats the overdue check.
      *
      * ANDROID-DEVIATION: Runs straight from Application.onCreate with no
      * storage-readiness wait; the app is not direct-boot aware, so its process
@@ -82,54 +146,93 @@ object TelemetryClient {
      */
     fun start() {
         recordColdLaunch()
+        ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onStart(owner: LifecycleOwner) = checkAndReschedule(SendReason.FOREGROUND)
+        })
+        checkAndReschedule(SendReason.COLD_LAUNCH)
+    }
+
+    /** Called when the user turns sharing back on, so the first payload arrives at once. */
+    fun sharingEnabled() {
         scope.launch {
-            if (buildChangedSinceLastSend()) maybeSend()
+            sendNow(SendReason.OPT_IN)
             scheduleRecurring()
         }
     }
 
     /**
-     * Wires telemetry into [TaskScheduler]. The next run is 24 hours after the
-     * last successful send, or a minute from now when nothing has been sent yet.
-     * Each fired tick reschedules itself. Does nothing until consent is given,
-     * or in a build that has nowhere to send.
-     *
-     * ANDROID-DEVIATION: The next run is never less than a minute away, so a
-     * send that keeps failing while the daily ping is overdue (for example with
-     * no network) retries once a minute.
+     * Arms the scheduler for the next moment a send can be due: at once for an
+     * unreported build, otherwise 24 hours after the last successful send, and
+     * never sooner than an hour after the last attempt or a minute from now.
+     * With sharing off the tick is parked a day out. Each tick runs the overdue
+     * check and re-arms.
      */
     fun scheduleRecurring() {
-        if (!Storage.telemetryConsentDecisionMade.value || !Storage.telemetryEnabled.value) return
-
         val now = System.currentTimeMillis()
-        val last = Storage.telemetryLastSentAt.value
-        val nextRun = maxOf(if (last != null) last + DAILY_INTERVAL else now, now + RETRY_DELAY)
+        var nextRun = when {
+            !Storage.telemetryEnabled.value -> now + DAILY_INTERVAL
+            buildChangedSinceLastSend() -> now
+            else -> Storage.telemetryLastSentAt.value?.let { it + DAILY_INTERVAL } ?: now
+        }
+        Storage.telemetryLastAttemptAt.value?.let { nextRun = maxOf(nextRun, it + RETRY_INTERVAL) }
+        nextRun = maxOf(nextRun, now + 60_000L)
 
         TaskScheduler.scheduleTask(TaskID.TELEMETRY, nextRun) {
-            scope.launch {
-                maybeSend()
-                scheduleRecurring()
-            }
+            val inForeground = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+            checkAndReschedule(if (inForeground) SendReason.TIMER else SendReason.BACKGROUND)
         }
     }
 
-    /** Records the consent decision; a yes sends the first ping at once and starts the daily cadence. */
-    fun recordDecision(enabled: Boolean) {
-        Storage.telemetryEnabled.value = enabled
-        Storage.telemetryConsentDecisionMade.value = true
-        if (enabled) {
-            scope.launch {
-                maybeSend()
-                scheduleRecurring()
-            }
+    private fun checkAndReschedule(reason: SendReason) {
+        scope.launch {
+            sendIfOverdue(reason)
+            scheduleRecurring()
         }
     }
 
-    /** Sends when consent is given and the toggle is on; when to send is the caller's decision. */
-    suspend fun maybeSend() {
-        if (!Storage.telemetryConsentDecisionMade.value) return
-        if (!Storage.telemetryEnabled.value) return
-        send()
+    /**
+     * Entry point shared by every trigger. With sharing on, sends at once when
+     * the running build has not been reported yet, otherwise once the daily
+     * interval has passed.
+     */
+    suspend fun sendIfOverdue(reason: SendReason, now: Long = System.currentTimeMillis()): Boolean {
+        if (!Storage.telemetryEnabled.value) return false
+        val buildChanged = buildChangedSinceLastSend()
+        val sendReason = if (buildChanged) SendReason.BUILD_CHANGE else reason
+        return sendGate.runIfEligible(
+            now = now,
+            lastSentAt = Storage.telemetryLastSentAt.value,
+            lastAttemptAt = Storage.telemetryLastAttemptAt.value,
+            minimumInterval = DAILY_INTERVAL,
+            retryInterval = RETRY_INTERVAL,
+            force = buildChanged,
+            operation = { send(sendReason) },
+            onAttempt = { Storage.telemetryLastAttemptAt.value = now },
+            onSuccess = ::recordSuccessfulSend,
+        )
+    }
+
+    /** Full send regardless of the daily window, still subject to the one-hour retry delay. */
+    suspend fun sendNow(reason: SendReason): Boolean {
+        if (!Storage.telemetryEnabled.value) return false
+        val now = System.currentTimeMillis()
+        return sendGate.runIfEligible(
+            now = now,
+            lastSentAt = Storage.telemetryLastSentAt.value,
+            lastAttemptAt = Storage.telemetryLastAttemptAt.value,
+            minimumInterval = DAILY_INTERVAL,
+            retryInterval = RETRY_INTERVAL,
+            force = true,
+            operation = { send(reason) },
+            onAttempt = { Storage.telemetryLastAttemptAt.value = now },
+            onSuccess = ::recordSuccessfulSend,
+        )
+    }
+
+    private fun recordSuccessfulSend() {
+        Storage.telemetryLastSentAt.value = System.currentTimeMillis()
+        Storage.telemetryLastSentBuild.value = buildIdentifier
+        Storage.telemetryLastAttemptAt.value = null
     }
 
     /** Stable random identifier for this install, sent as `idfv`. Created on first use. */
@@ -144,9 +247,10 @@ object TelemetryClient {
     /** The exact payload that would be POSTed right now; also shown in "What's sent". */
     fun buildPayload(): JsonObject = buildJsonObject {
         put("appVersion", BuildConfig.VERSION_NAME)
+        if (BuildConfig.COMMIT_SHA.isNotEmpty()) put("commitSha", BuildConfig.COMMIT_SHA)
         put("buildDate", BuildConfig.BUILD_DATE)
 
-        // ANDROID-DEVIATION: No `isTestFlight`, `contactEnabled` or `calendarEnabled`; Android has no TestFlight builds and no contact or calendar integration.
+        // ANDROID-DEVIATION: No `isTestFlight`, `contactEnabled`, `calendarEnabled` or LF Hub fields; Android has no TestFlight builds, no contact or calendar integration and no hub connection.
 
         put("instance", if (BuildConfig.APP_SUFFIX.isEmpty()) "LoopFollow" else "LoopFollow_${BuildConfig.APP_SUFFIX}")
 
@@ -183,27 +287,39 @@ object TelemetryClient {
         prettyPrintIndent = "  "
     }
 
-    /** Builds the payload, POSTs it and records the send on 2xx. Errors are logged at debug level only. */
-    suspend fun send() {
-        val body = Json.encodeToString(JsonObject.serializer(), buildPayload())
-        try {
-            val request = Request.Builder()
-                .url(endpoint)
-                .post(body.toRequestBody("application/json".toMediaType()))
-                .header("Authorization", "Bearer $writeToken")
-                .build()
-            client.newCall(request).execute().use { response ->
-                if (response.isSuccessful) {
-                    Storage.telemetryLastSentAt.value = System.currentTimeMillis()
-                    Storage.telemetryLastSentBuild.value = buildIdentifier
-                    LogManager.log(LogManager.Category.TELEMETRY, "send ok status=${response.code}", isDebug = true)
-                } else {
-                    LogManager.log(LogManager.Category.TELEMETRY, "send non-2xx status=${response.code}", isDebug = true)
+    /**
+     * POSTs the payload and returns success on 2xx. Any failure is stored as a
+     * short category that the next request reports.
+     */
+    private fun send(reason: SendReason): Boolean {
+        val label = "checkin"
+        val failureReason: String? = try {
+            val url = telemetryRequestURL(endpoint, reason, Storage.telemetryLastFailureReason.value)
+            if (url == null) {
+                "${label}_request_url_failed"
+            } else {
+                val body = Json.encodeToString(JsonObject.serializer(), buildPayload())
+                val request = Request.Builder()
+                    .url(url)
+                    .post(body.toRequestBody("application/json".toMediaType()))
+                    .header("Authorization", "Bearer $writeToken")
+                    .build()
+                client.newCall(request).execute().use { response ->
+                    if (response.isSuccessful) {
+                        LogManager.log(LogManager.Category.TELEMETRY, "$label ok status=${response.code}", isDebug = true)
+                        null
+                    } else {
+                        LogManager.log(LogManager.Category.TELEMETRY, "$label status=${response.code}", isDebug = true)
+                        "${label}_http_${response.code}"
+                    }
                 }
             }
         } catch (e: Exception) {
-            LogManager.log(LogManager.Category.TELEMETRY, "send error: ${e.message}", isDebug = true)
+            LogManager.log(LogManager.Category.TELEMETRY, "$label error: ${e.message}", isDebug = true)
+            "${label}_request_failed"
         }
+        Storage.telemetryLastFailureReason.value = failureReason
+        return failureReason == null
     }
 
     // ANDROID-DEVIATION: manufacturer and model, prefixed with "Simulator " on the emulator, which is the prefix the

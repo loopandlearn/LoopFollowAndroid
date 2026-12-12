@@ -93,6 +93,7 @@ private object ChartTuning {
     const val INSPECT_HOLD_MS = 200L
     const val TAP_HIT_RADIUS_DP = 30f
     const val DOUBLE_TAP_MS = 300L
+    const val MIN_PANE_HEIGHT_DP = 28f
 }
 
 /** Pan/zoom/follow state shared by the main chart and the small overview chart. */
@@ -198,9 +199,12 @@ private fun MainChart(data: ChartData, modifier: Modifier) {
         val widthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val heightPx = constraints.maxHeight.toFloat()
         val xLabelHeight = with(density) { 20.dp.toPx() }
-        // History panes stack under the main chart, which keeps most of the space.
-        val paneCount = data.historyPanes.size
-        val paneHeight = if (paneCount == 0) 0f else min(with(density) { (heightPx * 0.15f).coerceIn(44.dp.toPx(), 72.dp.toPx()) }, heightPx * 0.45f / paneCount)
+        // History panes stack under the main chart, which keeps most of the space. A chart too short for
+        // readable panes (split screen, small windows) shows the main chart alone.
+        val fullPaneHeight = if (data.historyPanes.isEmpty()) 0f else min(with(density) { (heightPx * 0.15f).coerceIn(44.dp.toPx(), 72.dp.toPx()) }, heightPx * 0.45f / data.historyPanes.size)
+        val historyPanes = if (fullPaneHeight >= with(density) { ChartTuning.MIN_PANE_HEIGHT_DP.dp.toPx() }) data.historyPanes else emptyList()
+        val paneCount = historyPanes.size
+        val paneHeight = if (paneCount == 0) 0f else fullPaneHeight
         val mainHeight = heightPx - paneHeight * paneCount
         val plot = Rect(0f, with(density) { 4.dp.toPx() }, widthPx, mainHeight - xLabelHeight)
         val yMax = yDomainUpper(data.maxBG)
@@ -443,7 +447,7 @@ private fun MainChart(data: ChartData, modifier: Modifier) {
                 drawChartContent(data, colors, measurer, false, plot, ::xFor, ::yFor, inter.visibleSeconds, inter.scrollStart, widthPx)
             }
             drawYAxes(data, colors, measurer, plot, ::yFor)
-            data.historyPanes.forEachIndexed { i, pane ->
+            historyPanes.forEachIndexed { i, pane ->
                 drawHistoryPane(pane, Rect(0f, mainHeight + i * paneHeight, widthPx, mainHeight + (i + 1) * paneHeight), data.now, ::xFor, colors, measurer)
             }
 
@@ -496,7 +500,7 @@ private fun MainChart(data: ChartData, modifier: Modifier) {
             if (anchor != null) {
                 val x = xFor(anchor.date)
                 if (x in 0f..widthPx) {
-                    val lineBottom = if (data.historyPanes.isEmpty()) plot.bottom else heightPx
+                    val lineBottom = if (historyPanes.isEmpty()) plot.bottom else heightPx
                     drawLine(colors.primaryText.copy(alpha = 0.5f), Offset(x, plot.top), Offset(x, lineBottom), 1.dp.toPx())
                     if (anchor.texts.isNotEmpty()) drawPill(anchor.texts, x, yFor(anchor.value), plot, widthPx, colors, measurer)
                 }
@@ -571,7 +575,7 @@ private fun SmallChart(data: ChartData, modifier: Modifier) {
         ) {
             drawChartContent(data, colors, measurer, true, plot, ::xFor, ::yFor, domainSeconds, data.domainStart, widthPx)
             val start = (inter.scrollStart - data.domainStart) / domainSeconds
-            val boxWidth = (inter.visibleSeconds / domainSeconds * widthPx).toFloat().coerceIn(2f, widthPx)
+            val boxWidth = (inter.visibleSeconds / domainSeconds * widthPx).toFloat().coerceIn(min(2f, widthPx), widthPx)
             val boxLeft = (start * widthPx).toFloat().coerceIn(0f, widthPx - boxWidth)
             drawRect(colors.primaryText.copy(alpha = 0.08f), Offset(boxLeft, 0f), Size(boxWidth, heightPx))
             drawRect(colors.primaryText.copy(alpha = 0.35f), Offset(boxLeft, 0f), Size(boxWidth, heightPx), style = Stroke(1.dp.toPx()))
@@ -648,8 +652,8 @@ private fun DrawScope.drawChartContent(
         if (!isSmall) {
             // Under the readings, so low BG stays visible above the band.
             for (series in data.historyOverlay) {
-                val color = if (series.isNegative) PINK else historyColor(series.kind, colors)
-                drawSegments(series.points, color, 1.5f, xFor, yFor)
+                val color = if (series.isNegative) historyNegativeColor(series.kind) ?: historyColor(series.kind, colors) else historyColor(series.kind, colors)
+                drawSegments(series.points, color, 1.5f, xFor, yFor, dashed = series.isForecast)
             }
         }
 
@@ -764,20 +768,38 @@ private fun DrawScope.drawChartContent(
 private val PINK = Color(0xFFFF375F)
 private val CYAN = Color(0xFF64D2FF)
 private val INDIGO = Color(0xFF5E5CE6)
+private val TEAL = Color(0xFF40C8E0)
+private val BROWN = Color(0xFFAC8E68)
 
 private fun historyColor(kind: ChartHistory.PaneKind, colors: AppColors): Color = when (kind) {
     ChartHistory.PaneKind.IOB -> INSULIN_COLOR
+    ChartHistory.PaneKind.INSULIN_ACTIVITY -> TEAL
     ChartHistory.PaneKind.COB -> colors.orange
     ChartHistory.PaneKind.SENSITIVITY_RATIO -> INDIGO
 }
 
+/** Color of values below zero, drawn mirrored above the overlay baseline. */
+private fun historyNegativeColor(kind: ChartHistory.PaneKind): Color? = when (kind) {
+    ChartHistory.PaneKind.IOB -> PINK
+    ChartHistory.PaneKind.INSULIN_ACTIVITY -> BROWN
+    ChartHistory.PaneKind.COB, ChartHistory.PaneKind.SENSITIVITY_RATIO -> null
+}
+
 /** A line per joined segment of history points. */
-private fun DrawScope.drawSegments(points: List<ChartHistory.Point>, color: Color, widthDp: Float, xFor: (Double) -> Float, yFor: (Double) -> Float) {
+private fun DrawScope.drawSegments(
+    points: List<ChartHistory.Point>,
+    color: Color,
+    widthDp: Float,
+    xFor: (Double) -> Float,
+    yFor: (Double) -> Float,
+    dashed: Boolean = false,
+) {
+    val effect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())) else null
     for ((_, segment) in points.groupBy { it.segment }) {
         if (segment.size < 2) continue
         val path = Path()
         segment.forEachIndexed { i, p -> if (i == 0) path.moveTo(xFor(p.date), yFor(p.value)) else path.lineTo(xFor(p.date), yFor(p.value)) }
-        drawPath(path, color, style = Stroke(widthDp.dp.toPx()))
+        drawPath(path, color, style = Stroke(widthDp.dp.toPx(), pathEffect = effect))
     }
 }
 
@@ -803,11 +825,12 @@ private fun DrawScope.drawHistoryPane(pane: ChartHistory.Pane, rect: Rect, now: 
         val nowX = xFor(now)
         if (nowX in 0f..rect.right) drawLine(colors.gray.copy(alpha = 0.6f), Offset(nowX, rect.top), Offset(nowX, rect.bottom), 1.dp.toPx())
         drawSegments(pane.points, color, 1.5f, xFor, ::y)
+        drawSegments(pane.forecast, color, 1.5f, xFor, ::y, dashed = true)
     }
     val labelStyle = TextStyle(fontSize = 11.sp, color = colors.secondaryText)
     for (tick in pane.ticks) {
         val layout = measurer.measure(pane.kind.axisLabel(tick), labelStyle)
-        val ty = y(tick).coerceIn(rect.top + 7.dp.toPx(), rect.bottom - 7.dp.toPx())
+        val ty = y(tick).coerceIn(rect.top + 7.dp.toPx(), max(rect.top + 7.dp.toPx(), rect.bottom - 7.dp.toPx()))
         drawText(layout, topLeft = Offset(rect.right - 4.dp.toPx() - layout.size.width, ty - layout.size.height / 2))
     }
     drawText(measurer.measure(pane.kind.title, TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold, color = color)), topLeft = Offset(4.dp.toPx(), rect.top + 2.dp.toPx()))

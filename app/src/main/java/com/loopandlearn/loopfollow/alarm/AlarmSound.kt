@@ -89,13 +89,7 @@ object AlarmSound {
         player = p
         muted = false
 
-        val config = Storage.alarmConfiguration.value
-        if (config.overrideSystemOutputVolume) {
-            if (volumeBeforeOverride == null) volumeBeforeOverride = audioManager.getStreamVolume(AudioManager.STREAM_ALARM)
-            val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_ALARM)
-            VolumeButtonSnooze.noteOwnVolumeChange()
-            audioManager.setStreamVolume(AudioManager.STREAM_ALARM, (config.forcedOutputVolume * max).roundToInt().coerceIn(1, max), 0)
-        }
+        applySystemOutputVolumeOverride()
         p.start()
         Observable.alarmSoundPlaying.value = true
         if (repeatDelay > 0) {
@@ -104,6 +98,7 @@ object AlarmSound {
     }
 
     private fun onCompletion() {
+        restoreSystemOutputVolume()
         if (repeatDelay > 0) {
             handler.postDelayed({
                 if (repeatDelay <= 0) return@postDelayed
@@ -111,6 +106,7 @@ object AlarmSound {
                 player = newPlayer()?.apply {
                     setOnCompletionListener { onCompletion() }
                     if (muted) setVolume(0f, 0f)
+                    applySystemOutputVolumeOverride()
                     start()
                 }
                 Observable.alarmSoundPlaying.value = player != null
@@ -141,6 +137,19 @@ object AlarmSound {
         }
         player = null
         restoreSystemOutputVolume()
+    }
+
+    /**
+     * Raises the alarm stream to the configured alarm volume, remembering the volume it had so it can be put back
+     * between repeats and on stop.
+     */
+    private fun applySystemOutputVolumeOverride() {
+        val config = Storage.alarmConfiguration.value
+        if (!config.overrideSystemOutputVolume) return
+        if (volumeBeforeOverride == null) volumeBeforeOverride = audioManager.getStreamVolume(AudioManager.STREAM_ALARM)
+        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+        VolumeButtonSnooze.noteOwnVolumeChange()
+        audioManager.setStreamVolume(AudioManager.STREAM_ALARM, (config.forcedOutputVolume * max).roundToInt().coerceIn(1, max), 0)
     }
 
     private fun restoreSystemOutputVolume() {

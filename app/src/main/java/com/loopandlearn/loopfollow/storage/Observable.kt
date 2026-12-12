@@ -42,6 +42,14 @@ object Observable {
 
     val alertLastLoopTime = ObservableValue<Double?>(null)
     val previousAlertLastLoopTime = ObservableValue<Double?>(null)
+    /** The planned span of Trio's newest uploaded temp basal, see `LastLoopTime.trioRunningTemp`. */
+    val trioRunningTemp = ObservableValue<ClosedFloatingPointRange<Double>?>(null)
+    /** Trio's newest determination that kept the running temp basal, see `LastLoopTime.trioIdleCycle`. */
+    val trioIdleCycle = ObservableValue<Double?>(null)
+    /** Trio's newest enacted determination, see `LastLoopTime.trioEnactedTime`. */
+    val trioEnactedTime = ObservableValue<Double?>(null)
+    /** Trio's newest determination that asked for a temp basal, see `LastLoopTime.trioTempRequest`. */
+    val trioTempRequest = ObservableValue<Double?>(null)
     val deviceRecBolus = ObservableValue<Double?>(null)
     /** When the loop cycle behind [deviceRecBolus] ran. */
     val deviceRecBolusAt = ObservableValue<Double?>(null)
@@ -52,6 +60,9 @@ object Observable {
     val enactedOrSuggested = ObservableValue<Double?>(null)
 
     val isNotLooping = ObservableValue(false)
+
+    /** Greatest Nightscout `_id` in the latest treatments download; null until one has loaded. */
+    val treatmentsKnownThroughID = ObservableValue<String?>(null)
 
     /** CGM state reported after the newest reading; null while readings flow. */
     val cgmSensorState = ObservableValue<CGMSensorState?>(null)

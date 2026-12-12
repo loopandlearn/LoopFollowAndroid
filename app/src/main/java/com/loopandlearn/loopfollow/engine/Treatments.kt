@@ -17,6 +17,7 @@ import com.loopandlearn.loopfollow.nightscout.double
 import com.loopandlearn.loopfollow.nightscout.int
 import com.loopandlearn.loopfollow.nightscout.objectList
 import com.loopandlearn.loopfollow.nightscout.string
+import com.loopandlearn.loopfollow.remote.RemoteCommandScreenOrigin
 import com.loopandlearn.loopfollow.storage.GlucoseConversion
 import com.loopandlearn.loopfollow.storage.Observable
 import com.loopandlearn.loopfollow.storage.Storage
@@ -64,6 +65,53 @@ fun deduplicatedTreatmentEntries(entries: List<JsonObject>): List<JsonObject> {
     }
 }
 
+/**
+ * The greatest 24-hex-digit `_id` among the entries. Nightscout `_id`s are Mongo ObjectIds, which sort by server
+ * insert time (first 8 hex digits, seconds); ids dated more than 5 minutes after [now] (epoch seconds) are skipped.
+ */
+fun knownThroughID(entries: List<JsonObject>, now: Double = nowSeconds()): String? {
+    val latest = now + 5 * 60
+    return entries
+        .mapNotNull { (it["_id"] as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
+        .filter { id -> id.length == 24 && id.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' } }
+        .filter { it.substring(0, 8).toLong(16) <= latest }
+        .map { it.lowercase() }
+        .maxOrNull()
+}
+
+/** The Nightscout site a treatments download reads from; the marker is cleared when it changes. */
+// ANDROID-DEVIATION: no hub URL, hub mode or device key; the Android app has no LoopFollow Hub.
+class TreatmentsSite(val url: String, val token: String) {
+    override fun equals(other: Any?) = other is TreatmentsSite && other.url == url && other.token == token
+    override fun hashCode() = 31 * url.hashCode() + token.hashCode()
+    override fun toString() = "TreatmentsSite($url)"
+
+    companion object {
+        fun current() = TreatmentsSite(Storage.url.value, Storage.token.value)
+    }
+}
+
+/**
+ * Stores the marker of a download that started at [site], provided the site is still [current] and treatments are
+ * still downloaded.
+ */
+fun storeKnownThroughID(
+    entries: List<JsonObject>,
+    site: TreatmentsSite,
+    current: TreatmentsSite = TreatmentsSite.current(),
+    downloadsTreatments: Boolean = Storage.downloadTreatments.value,
+    now: Double = nowSeconds(),
+    log: (String) -> Unit = { LogManager.log(LogManager.Category.NIGHTSCOUT, it) },
+) {
+    if (site != current || !downloadsTreatments) {
+        log("Treatments marker skipped: the site or the treatment download changed during the download")
+        return
+    }
+    val marker = knownThroughID(entries, now)
+    Observable.treatmentsKnownThroughID.value = marker
+    RemoteCommandScreenOrigin.markerArrived(marker, current)
+}
+
 /** Downloads basal, bolus, carbs, BG checks, notes, overrides and temp targets. */
 fun MainEngine.webLoadNSTreatments() {
     if (!Storage.downloadTreatments.value) return
@@ -73,6 +121,7 @@ fun MainEngine.webLoadNSTreatments() {
         "find[created_at][\$lte]" to DateTimeUtils.dateTimeString(addingHours = 6),
         "count" to "${maxOf(Storage.downloadDays.value * 100, 5000)}",
     )
+    val site = TreatmentsSite.current()
     scope.launch {
         val data = try {
             NightscoutUtils.executeRequest(EventType.TREATMENTS, parameters)
@@ -84,12 +133,13 @@ fun MainEngine.webLoadNSTreatments() {
             LogManager.log(LogManager.Category.NIGHTSCOUT, "WebLoadNSTreatments, Unexpected data structure")
             return@launch
         }
-        updateTreatments(data.objectList())
+        updateTreatments(data.objectList(), site)
     }
 }
 
 /** Splits treatments by type and processes each kind. */
-fun MainEngine.updateTreatments(entries: List<JsonObject>) {
+fun MainEngine.updateTreatments(entries: List<JsonObject>, site: TreatmentsSite) {
+    storeKnownThroughID(entries, site)
     val unique = deduplicatedTreatmentEntries(entries)
 
     val tempBasal = mutableListOf<JsonObject>()
@@ -213,6 +263,34 @@ fun MainEngine.updateTreatments(entries: List<JsonObject>) {
         updateCGMSensorState()
     }
     processCage(pumpSiteChange)
+    updateLoopInsulinActivity()
+    updateTrioLoopTime(unique)
+}
+
+/**
+ * Moves the last loop time up to Trio's newest pump delivery, or to its newest determination that kept the
+ * running temp basal, see [LastLoopTime].
+ */
+private fun MainEngine.updateTrioLoopTime(treatments: List<JsonObject>) {
+    if (Storage.device.value != "Trio") return
+    val now = nowSeconds()
+    Observable.trioRunningTemp.value = LastLoopTime.trioRunningTemp(treatments, now)
+    val deliveryTime = listOfNotNull(
+        LastLoopTime.trioPumpDelivery(treatments, now),
+        LastLoopTime.trioCycleDuringTemp(
+            Observable.trioIdleCycle.value,
+            Observable.trioRunningTemp.value,
+            Observable.trioEnactedTime.value,
+            Observable.trioTempRequest.value,
+        ),
+    ).maxOrNull() ?: return
+    if (deliveryTime <= (Observable.alertLastLoopTime.value ?: 0.0)) return
+    val wasNotLooping = Observable.isNotLooping.value
+    Observable.alertLastLoopTime.value = deliveryTime
+    Storage.lastLoopTime.value = deliveryTime
+    evaluateNotLooping()
+    // The device status update rewrites the loop status text that Not Looping replaced.
+    if (wasNotLooping && !Observable.isNotLooping.value) TaskScheduler.rescheduleTaskIn(TaskID.DEVICE_STATUS, 0.0)
 }
 
 private fun MainEngine.timestampPoints(entries: List<JsonObject>): List<TimestampPoint> {
@@ -252,31 +330,8 @@ fun MainEngine.processNSBasals(entries: List<JsonObject>, suspensions: List<Clos
             val priorDateTimeStamp = dateOf(priorEntry)
             if (priorDateTimeStamp != null) {
                 val priorDuration = priorEntry.double("duration") ?: 0.0
-                if (dateTimeStamp - priorDateTimeStamp > priorDuration * 60 + 15) {
-                    var scheduled = 0.0
-                    var midGap = false
-                    var midGapTime = 0.0
-                    var midGapValue = 0.0
-                    for (b in basalScheduleData.indices) {
-                        val priorEnd = priorDateTimeStamp + priorDuration * 60
-                        if (priorEnd >= basalScheduleData[b].date) {
-                            scheduled = basalScheduleData[b].basalRate
-                            if (b < basalScheduleData.size - 1 && dateTimeStamp > basalScheduleData[b + 1].date) {
-                                midGap = true
-                                midGapTime = basalScheduleData[b + 1].date
-                                midGapValue = basalScheduleData[b + 1].basalRate
-                            }
-                        }
-                    }
-                    result.add(BasalGraphPoint(scheduled, priorDateTimeStamp + priorDuration * 60))
-                    if (midGap) {
-                        result.add(BasalGraphPoint(scheduled, midGapTime))
-                        result.add(BasalGraphPoint(midGapValue, midGapTime))
-                        result.add(BasalGraphPoint(midGapValue, dateTimeStamp))
-                    } else {
-                        result.add(BasalGraphPoint(scheduled, dateTimeStamp))
-                    }
-                }
+                val priorEnd = priorDateTimeStamp + priorDuration * 60
+                if (dateTimeStamp - priorEnd > 15) appendScheduledBasal(result, priorEnd, dateTimeStamp)
             }
         }
 
@@ -304,18 +359,8 @@ fun MainEngine.processNSBasals(entries: List<JsonObject>, suspensions: List<Clos
     // If the last basal ended before now, fill up to now with the scheduled basal.
     if (lastEndDot <= nowSeconds()) {
         val now = nowSeconds()
-        val tailStart = maxOf(lastEndDot, DateTimeUtils.nHoursAgo(24 * Storage.downloadDays.value))
-        val tailEnd = now + 60 * 10
-
         latestBasal = Localizer.formatToLocalizedString(profileManager.basalRate(System.currentTimeMillis()) ?: 0.0, 2, 0)
-
-        var segments = profileManager.scheduledBasalSegments(tailStart, tailEnd)
-        if (segments.isEmpty()) segments = listOf(ProfileManager.BasalSegment(tailStart, 0.0))
-        for ((index, segment) in segments.withIndex()) {
-            val segmentEnd = if (index < segments.size - 1) segments[index + 1].start else tailEnd
-            result.add(BasalGraphPoint(segment.rate, segment.start))
-            result.add(BasalGraphPoint(segment.rate, segmentEnd))
-        }
+        appendScheduledBasal(result, maxOf(lastEndDot, DateTimeUtils.nHoursAgo(24 * Storage.downloadDays.value)), now + 60 * 10)
     }
 
     basalData = PumpSuspension.applying(suspensions, result)
@@ -331,6 +376,18 @@ fun MainEngine.processNSBasals(entries: List<JsonObject>, suspensions: List<Clos
     }
     infoManager.update(InfoType.BASAL, latestBasal)
     Storage.lastBasal.value = latestBasal
+}
+
+/** Appends the scheduled basal from [start] to [end] as rate steps, split at each schedule entry in between. */
+private fun MainEngine.appendScheduledBasal(result: MutableList<BasalGraphPoint>, start: Double, end: Double) {
+    if (end <= start) return
+    var segments = profileManager.scheduledBasalSegments(start, end)
+    if (segments.isEmpty()) segments = listOf(ProfileManager.BasalSegment(start, 0.0))
+    for ((index, segment) in segments.withIndex()) {
+        val segmentEnd = if (index < segments.size - 1) segments[index + 1].start else end
+        result.add(BasalGraphPoint(segment.rate, segment.start))
+        result.add(BasalGraphPoint(segment.rate, segmentEnd))
+    }
 }
 
 private fun MainEngine.bolusPoints(entries: List<JsonObject>): List<BolusGraphPoint> {

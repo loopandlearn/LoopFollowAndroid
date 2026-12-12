@@ -86,7 +86,9 @@ fun RemoteSettingsScreen(onBack: () -> Unit, onImportExport: () -> Unit) {
     val device by Storage.device.flow.collectAsStateWithLifecycle()
     val mealWithBolus by Storage.mealWithBolus.flow.collectAsStateWithLifecycle()
     val mealWithFatProtein by Storage.mealWithFatProtein.flow.collectAsStateWithLifecycle()
+    val watchRemoteCommands by Storage.watchRemoteCommands.flow.collectAsStateWithLifecycle()
     val maxFutureCarbHours by Storage.loopMaxFutureCarbHours.flow.collectAsStateWithLifecycle()
+    val lollipopAbsorptionMinutes by Storage.loopLollipopAbsorptionMinutes.flow.collectAsStateWithLifecycle()
     val incrementDetected by Storage.bolusIncrementDetected.flow.collectAsStateWithLifecycle()
     val bolusIncrement by Storage.bolusIncrement.flow.collectAsStateWithLifecycle()
     val maxBolus by Storage.maxBolus.flow.collectAsStateWithLifecycle()
@@ -157,8 +159,12 @@ fun RemoteSettingsScreen(onBack: () -> Unit, onImportExport: () -> Unit) {
             if (remoteType == RemoteType.LOOP_APNS) {
                 formSection(
                     header = "Meal Settings",
-                    footer = "How far ahead carbs can be entered. Loop accepts up to 1 hr; use 4 hr if Loop is built with the future_carbs_4h customization.",
+                    footer = "Absorption time set by the 🍭 button when entering carbs. Loop's own default is 30 min; use 2 hr if Loop is built with the 2hlollipop customization.\n\nHow far ahead carbs can be entered. Loop accepts up to 1 hr; use 4 hr if Loop is built with the future_carbs_4h customization.",
                 ) {
+                    MenuPickerRow("🍭 Absorption Time", lollipopAbsorptionMinutes, (30..180 step 30).toList(), ::absorptionText) {
+                        Storage.loopLollipopAbsorptionMinutes.value = it
+                    }
+                    FormDivider()
                     MenuPickerRow("Max Future Carbs", maxFutureCarbHours, (1..4).toList(), { "$it hr" }) { Storage.loopMaxFutureCarbHours.value = it }
                 }
             }
@@ -174,6 +180,13 @@ fun RemoteSettingsScreen(onBack: () -> Unit, onImportExport: () -> Unit) {
                         FormDivider()
                         QuantityInputRow("Max Protein", maxProtein, { Storage.maxProtein.value = it }, "g", 1, 4, 0.0, 100.0, validation)
                     }
+                }
+                // ANDROID-DEVIATION: "Watch" and "phone" where iOS names the Apple Watch and iPhone.
+                formSection(
+                    header = "Watch",
+                    footer = "Commands from the LoopFollow watch app are sent by this phone, with the same guardrails as here. The phone must be within reach of the watch.",
+                ) {
+                    ToggleRow("Allow Commands from the Watch", watchRemoteCommands) { Storage.watchRemoteCommands.value = it }
                 }
             }
 
@@ -430,5 +443,15 @@ private fun DiagnosticsRows(diagnostics: RemoteDiagnostics, run: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+private fun absorptionText(minutes: Int): String {
+    val hours = minutes / 60
+    val remainder = minutes % 60
+    return when {
+        hours == 0 -> "$remainder min"
+        remainder == 0 -> "$hours hr"
+        else -> "$hours hr $remainder min"
     }
 }

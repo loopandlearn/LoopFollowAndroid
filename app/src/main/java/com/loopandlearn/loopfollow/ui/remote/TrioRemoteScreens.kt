@@ -61,6 +61,7 @@ import com.loopandlearn.loopfollow.remote.QuickPickBoluses
 import com.loopandlearn.loopfollow.remote.QuickPickMeals
 import com.loopandlearn.loopfollow.remote.RecommendedBolus
 import com.loopandlearn.loopfollow.remote.RemoteCommandMessage
+import com.loopandlearn.loopfollow.remote.RemoteCommandScreenOrigin
 import com.loopandlearn.loopfollow.remote.TempTargetPresets
 import com.loopandlearn.loopfollow.remote.TrioRemote
 import com.loopandlearn.loopfollow.remote.profiles.ProfileRemote
@@ -122,8 +123,8 @@ private fun TrioRemoteControlScreen(nav: NavStack, onBack: (() -> Unit)?) {
     NavScreen("Trio Remote Control", onBack = onBack) {
         Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                CommandButton("Meal", Icons.Outlined.Restaurant, false, Modifier.weight(1f)) { nav.push(Route.TrioMeal) }
-                CommandButton("Bolus", Icons.Outlined.Vaccines, false, Modifier.weight(1f)) { nav.push(Route.TrioBolus) }
+                CommandButton("Meal", Icons.Outlined.Restaurant, false, Modifier.weight(1f)) { nav.push(Route.TrioMeal()) }
+                CommandButton("Bolus", Icons.Outlined.Vaccines, false, Modifier.weight(1f)) { nav.push(Route.TrioBolus()) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 CommandButton("Temp Target", Icons.Outlined.TrackChanges, tempTarget != null, Modifier.weight(1f)) { nav.push(Route.TrioTempTarget) }
@@ -176,7 +177,7 @@ fun authenticateThen(activity: FragmentActivity?, reason: String, showAlert: (Re
 }
 
 @Composable
-fun TrioBolusScreen(onBack: () -> Unit) {
+fun TrioBolusScreen(origin: RemoteCommandScreenOrigin, onBack: () -> Unit) {
     val colors = LocalAppColors.current
     val activity = LocalContext.current as? FragmentActivity
     val scope = rememberCoroutineScope()
@@ -204,7 +205,7 @@ fun TrioBolusScreen(onBack: () -> Unit) {
         busy = true
         scope.launch {
             val error = uninterruptedSend {
-                TrioRemote.bolus(units).also { if (it == null) QuickPickBoluses.record(units) }
+                TrioRemote.bolus(units, origin.origin).also { if (it == null) QuickPickBoluses.record(units) }
             }
             busy = false
             if (error == null) {
@@ -262,7 +263,7 @@ fun TrioBolusScreen(onBack: () -> Unit) {
                         }
                     }
                     if (quickPicks.isNotEmpty()) {
-                        formSection(header = "Quick-Pick Boluses", footer = QUICK_PICK_BOLUS_INFO) {
+                        formSection(header = "Quick-Pick Boluses", info = QUICK_PICK_BOLUS_INFO) {
                             QuickPickChips(quickPicks.map { "${InsulinFormatter.string(it)}U" to { apply(it) } })
                         }
                     }
@@ -291,7 +292,7 @@ fun TrioBolusScreen(onBack: () -> Unit) {
 }
 
 @Composable
-fun TrioMealScreen(onBack: () -> Unit) {
+fun TrioMealScreen(origin: RemoteCommandScreenOrigin, onBack: () -> Unit) {
     val colors = LocalAppColors.current
     val context = LocalContext.current
     val activity = context as? FragmentActivity
@@ -309,22 +310,14 @@ fun TrioMealScreen(onBack: () -> Unit) {
     val quickPicks = remember { QuickPickMeals.compute(Storage.maxCarbs.value, Storage.mealWithFatProtein.value) }
     val validation: (String) -> Unit = { alert = RemoteAlert("Validation Error", it) }
 
-    fun send() {
+    /** Sends the meal; [mealAt] is the adjusted meal time the confirmation showed, in milliseconds, or null for now. */
+    fun send(mealAt: Long?) {
         busy = true
-        val scheduled = if (scheduling) selectedTime?.let { (h, m) ->
-            val now = Calendar.getInstance()
-            Calendar.getInstance().apply {
-                set(Calendar.HOUR_OF_DAY, h)
-                set(Calendar.MINUTE, m)
-                set(Calendar.SECOND, now.get(Calendar.SECOND))
-            }.timeInMillis / 1000.0
-        } else {
-            null
-        }
+        val scheduled = mealAt?.let { it / 1000.0 }
         val b = if (withBolus) bolus else 0.0
         scope.launch {
             val error = uninterruptedSend {
-                TrioRemote.meal(carbs, protein, fat, b, scheduled).also {
+                TrioRemote.meal(carbs, protein, fat, b, scheduled, origin.origin).also {
                     if (it == null && carbs > 0) QuickPickMeals.record(carbs, fat, protein, b)
                 }
             }
@@ -349,7 +342,7 @@ fun TrioMealScreen(onBack: () -> Unit) {
             Box(Modifier.weight(1f)) {
                 FormList {
                     if (quickPicks.isNotEmpty()) {
-                        formSection(header = "Quick-Pick Meals", footer = QUICK_PICK_MEAL_INFO) {
+                        formSection(header = "Quick-Pick Meals", info = QUICK_PICK_MEAL_INFO) {
                             QuickPickChips(quickPicks.map { meal ->
                                 val lines = buildList {
                                     add("${meal.carbs.toInt()}g")
@@ -380,8 +373,8 @@ fun TrioMealScreen(onBack: () -> Unit) {
                             QuantityInputRow("Bolus Amount", bolus, { bolus = it }, "U", InsulinFormatter.fractionDigits, 4, 0.0, Storage.maxBolus.value, validation)
                         }
                     }
-                    formSection(header = "Schedule") {
-                        ToggleRow("Schedule for later", scheduling) {
+                    formSection(header = "Meal Time") {
+                        ToggleRow("Adjust meal time", scheduling) {
                             scheduling = it
                             if (it && selectedTime == null) {
                                 val c = Calendar.getInstance()
@@ -400,7 +393,7 @@ fun TrioMealScreen(onBack: () -> Unit) {
                             }
                             if (withBolus && bolus > 0) {
                                 FormDivider()
-                                FormRow { Text("Note: The meal will be scheduled, but the bolus is enacted immediately.", fontSize = 15.sp, color = colors.secondaryText) }
+                                FormRow { Text("Note: The meal uses the adjusted time, but the bolus is enacted immediately.", fontSize = 15.sp, color = colors.secondaryText) }
                             }
                         }
                     }
@@ -410,18 +403,19 @@ fun TrioMealScreen(onBack: () -> Unit) {
                 if (carbs == 0.0 && protein == 0.0 && fat == 0.0) return@BottomActionButton
                 val b = if (withBolus) bolus else 0.0
                 if (b > Storage.maxBolus.value) return@BottomActionButton
-                var message = "Are you sure you want to send the meal data"
-                message += if (scheduling && selectedTime != null) {
-                    " for ${com.loopandlearn.loopfollow.ui.alarms.formatTimeOfDay(context, com.loopandlearn.loopfollow.alarm.TimeOfDay(selectedTime!!.first, selectedTime!!.second))}?"
+                val mealAt = if (scheduling) {
+                    selectedTime?.let { (h, m) -> com.loopandlearn.loopfollow.remote.MealTime.nearestDate(h, m) }
                 } else {
-                    " now?"
+                    null
                 }
+                var message = "Are you sure you want to send the meal data"
+                message += if (mealAt != null) " for ${mealTimeText(mealAt)}?" else " now?"
                 if (carbs > 0) message += "\nCarbs: ${cFormat(carbs, 0)} g"
                 if (protein > 0) message += "\nProtein: ${cFormat(protein, 0)} g"
                 if (fat > 0) message += "\nFat: ${cFormat(fat, 0)} g"
                 if (b > 0) message += "\nBolus: ${cFormat(b, 2)} U"
                 alert = RemoteAlert("Confirm Meal", message, confirmTitle = "Confirm", onConfirm = {
-                    if (b > 0) authenticateThen(activity, "Confirm your identity to send bolus.", { alert = it }) { send() } else send()
+                    if (b > 0) authenticateThen(activity, "Confirm your identity to send bolus.", { alert = it }) { send(mealAt) } else send(mealAt)
                 })
             }
         }
@@ -644,4 +638,12 @@ fun TrioTempTargetScreen(onBack: () -> Unit) {
         )
     }
     RemoteAlertDialog(alert) { alert = null }
+}
+
+/** A meal time in milliseconds; a day other than today is named, as in "Yesterday, 11:50 PM". */
+private fun mealTimeText(mealAt: Long): String {
+    val time = DateTimeUtils.shortTime(mealAt / 1000.0)
+    if (android.text.format.DateUtils.isToday(mealAt)) return time
+    val day = if (mealAt > System.currentTimeMillis()) "Tomorrow" else "Yesterday"
+    return "$day, $time"
 }

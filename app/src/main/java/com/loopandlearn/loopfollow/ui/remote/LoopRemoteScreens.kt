@@ -86,6 +86,7 @@ import com.loopandlearn.loopfollow.remote.QuickPickBoluses
 import com.loopandlearn.loopfollow.remote.QuickPickMeals
 import com.loopandlearn.loopfollow.remote.RecommendedBolus
 import com.loopandlearn.loopfollow.remote.RemoteCommandMessage
+import com.loopandlearn.loopfollow.remote.RemoteCommandScreenOrigin
 import com.loopandlearn.loopfollow.remote.loop.LoopAPNSPayload
 import com.loopandlearn.loopfollow.remote.loop.LoopAPNSService
 import com.loopandlearn.loopfollow.remote.loop.LoopCommands
@@ -162,8 +163,8 @@ fun LoopRemoteScreen(nav: NavStack, onBack: (() -> Unit)?) {
         if (configured) {
             Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    CommandButton("Meal", Icons.Outlined.Restaurant, false, Modifier.weight(1f)) { nav.push(Route.LoopCarbs) }
-                    CommandButton("Bolus", Icons.Outlined.Vaccines, false, Modifier.weight(1f)) { nav.push(Route.LoopBolus) }
+                    CommandButton("Meal", Icons.Outlined.Restaurant, false, Modifier.weight(1f)) { nav.push(Route.LoopCarbs()) }
+                    CommandButton("Bolus", Icons.Outlined.Vaccines, false, Modifier.weight(1f)) { nav.push(Route.LoopBolus()) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     CommandButton("Overrides", Icons.Outlined.Tune, override != null, Modifier.weight(1f)) { nav.push(Route.LoopOverrides) }
@@ -322,7 +323,7 @@ private fun presentableMinutesFormat(seconds: Double): String {
 }
 
 @Composable
-fun LoopBolusScreen(onBack: () -> Unit) {
+fun LoopBolusScreen(origin: RemoteCommandScreenOrigin, onBack: () -> Unit) {
     val colors = LocalAppColors.current
     val activity = LocalContext.current as? FragmentActivity
     val scope = rememberCoroutineScope()
@@ -374,7 +375,7 @@ fun LoopBolusScreen(onBack: () -> Unit) {
         }
         scope.launch {
             val error = uninterruptedSend {
-                LoopAPNSService.sendBolusViaAPNS(LoopAPNSPayload(LoopAPNSPayload.Type.BOLUS, bolusAmount = units, otp = otpCode)).also {
+                LoopAPNSService.sendBolusViaAPNS(LoopAPNSPayload(LoopAPNSPayload.Type.BOLUS, bolusAmount = units, otp = otpCode), origin.origin).also {
                     if (it == null) {
                         QuickPickBoluses.record(units)
                         TOTPService.markTOTPAsUsed(Storage.loopAPNSQrCodeURL.value)
@@ -430,7 +431,7 @@ fun LoopBolusScreen(onBack: () -> Unit) {
                         }
                     }
                     if (quickPicks.isNotEmpty()) {
-                        formSection(header = "Quick-Pick Boluses", footer = QUICK_PICK_BOLUS_INFO) {
+                        formSection(header = "Quick-Pick Boluses", info = QUICK_PICK_BOLUS_INFO) {
                             QuickPickChips(quickPicks.map { units -> "${InsulinFormatter.string(units)}U" to { amount = units } })
                         }
                     }
@@ -483,12 +484,13 @@ private fun normalizedAbsorption(hours: Int, minutes: Int): Pair<Int, Int> {
 }
 
 @Composable
-fun LoopCarbsScreen(onBack: () -> Unit) {
+fun LoopCarbsScreen(origin: RemoteCommandScreenOrigin, onBack: () -> Unit) {
     val colors = LocalAppColors.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val maxCarbs by Storage.maxCarbs.flow.collectAsStateWithLifecycle()
     val maxFutureHours by Storage.loopMaxFutureCarbHours.flow.collectAsStateWithLifecycle()
+    val lollipopAbsorptionMinutes by Storage.loopLollipopAbsorptionMinutes.flow.collectAsStateWithLifecycle()
     var carbs by remember { mutableStateOf(0.0) }
     var absorptionHours by remember { mutableIntStateOf(3) }
     var absorptionMinutes by remember { mutableIntStateOf(0) }
@@ -567,7 +569,7 @@ fun LoopCarbsScreen(onBack: () -> Unit) {
         )
         scope.launch {
             val error = uninterruptedSend {
-                LoopAPNSService.sendCarbsViaAPNS(payload).also {
+                LoopAPNSService.sendCarbsViaAPNS(payload, origin.origin).also {
                     if (it == null) {
                         QuickPickMeals.record(amount, 0.0, 0.0, 0.0)
                         TOTPService.markTOTPAsUsed(Storage.loopAPNSQrCodeURL.value)
@@ -618,7 +620,7 @@ fun LoopCarbsScreen(onBack: () -> Unit) {
             Box(Modifier.weight(1f)) {
                 FormList {
                     if (quickPicks.isNotEmpty()) {
-                        formSection(header = "Quick-Pick Meals", footer = QUICK_PICK_MEAL_INFO) {
+                        formSection(header = "Quick-Pick Meals", info = QUICK_PICK_MEAL_INFO) {
                             QuickPickChips(quickPicks.map { meal -> "${meal.carbs.toInt()}g" to { carbs = meal.carbs } })
                         }
                     }
@@ -645,7 +647,7 @@ fun LoopCarbsScreen(onBack: () -> Unit) {
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 FoodTypeButton("🍭", foodType) {
                                     foodType = "🍭"
-                                    setAbsorptionTime(0, 30)
+                                    setAbsorptionTime(lollipopAbsorptionMinutes / 60, lollipopAbsorptionMinutes % 60)
                                 }
                                 FoodTypeButton("🌮", foodType) {
                                     foodType = "🌮"

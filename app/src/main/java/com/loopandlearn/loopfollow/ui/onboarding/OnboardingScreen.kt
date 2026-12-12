@@ -40,8 +40,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.FindInPage
-import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.CheckCircle
@@ -204,7 +202,6 @@ fun OnboardingScreen(onClose: () -> Unit) {
                         OnboardingStep.TAB_ORDER -> TabOrderStep()
                         OnboardingStep.NOTIFICATIONS -> NotificationsStep(model)
                         OnboardingStep.BATTERY -> BatteryStep(model)
-                        OnboardingStep.TELEMETRY -> TelemetryStep(model)
                         OnboardingStep.COMPLETION -> CompletionStep(model)
                     }
                 }
@@ -704,14 +701,13 @@ private fun ColumnScope.SeedControls(seed: SeedAlarm, update: ((Alarm) -> Alarm)
         AlarmType.BATTERY -> double("At or below", 0.0..100.0, 5.0, "%", alarm.threshold ?: defaults.threshold) { a, v -> a.copy(threshold = v) }
         AlarmType.IOB -> double("Alert above", 0.0..30.0, 1.0, "U", alarm.threshold ?: defaults.threshold) { a, v -> a.copy(threshold = v) }
         AlarmType.COB -> double("Alert above", 0.0..200.0, 5.0, "g", alarm.threshold ?: defaults.threshold) { a, v -> a.copy(threshold = v) }
-        // ANDROID-DEVIATION: the threshold is hours of warning before the change is due, as in the alarm editor.
         AlarmType.SENSOR_CHANGE -> {
             int("Sensor lifetime", 7..15, 1, "days", alarm.sensorLifetimeDays ?: defaults.sensorLifetimeDays) { a, v -> a.copy(sensorLifetimeDays = v) }
             double("Remind before", 1.0..24.0, 1.0, "hours", alarm.threshold ?: defaults.threshold) { a, v -> a.copy(threshold = v) }
             active()
         }
         AlarmType.PUMP_CHANGE -> {
-            double("Remind before 3 days", 1.0..24.0, 1.0, "hours", alarm.threshold ?: defaults.threshold) { a, v -> a.copy(threshold = v) }
+            double("Remind before", 1.0..24.0, 1.0, "hours", alarm.threshold ?: defaults.threshold) { a, v -> a.copy(threshold = v) }
             active()
         }
         AlarmType.PUMP -> double("Alert below", 0.0..100.0, 5.0, "U", alarm.threshold ?: defaults.threshold) { a, v -> a.copy(threshold = v) }
@@ -719,9 +715,25 @@ private fun ColumnScope.SeedControls(seed: SeedAlarm, update: ((Alarm) -> Alarm)
     }
 }
 
-/** Fast drop's per-reading × window behavior isn't obvious from the two controls alone. */
+/**
+ * Plain-language summary of what a recommended alarm will do. Fast drop's per-reading × window behavior isn't
+ * obvious from the two controls alone; the change reminders state what their hours count back from.
+ */
 private fun explanation(seed: SeedAlarm): String? {
-    if (seed.type != AlarmType.FAST_DROP) return null
+    when (seed.type) {
+        AlarmType.SENSOR_CHANGE -> {
+            val fallback = Alarm.create(AlarmType.SENSOR_CHANGE)
+            val days = seed.alarm.sensorLifetimeDays ?: fallback.sensorLifetimeDays ?: 10
+            val hours = formatHours(seed.alarm.threshold ?: fallback.threshold ?: 12.0)
+            return "Reminds $hours hours before the sensor’s $days-day change-over."
+        }
+        AlarmType.PUMP_CHANGE -> {
+            val hours = formatHours(seed.alarm.threshold ?: Alarm.create(AlarmType.PUMP_CHANGE).threshold ?: 12.0)
+            return "Reminds $hours hours before the 3-day pump change limit."
+        }
+        AlarmType.FAST_DROP -> {}
+        else -> return null
+    }
     val fallback = Alarm.create(AlarmType.FAST_DROP)
     val delta = seed.alarm.delta ?: fallback.delta ?: 0.0
     val window = seed.alarm.monitoringWindow ?: fallback.monitoringWindow ?: 0
@@ -732,6 +744,9 @@ private fun explanation(seed: SeedAlarm): String? {
     val total = Localizer.formatQuantity(delta * window)
     return "Warns when glucose falls by at least $perReading $unit on each of $window readings in a row — about $total $unit over roughly ${window * 5} minutes."
 }
+
+private fun formatHours(value: Double): String =
+    if (value == Math.rint(value)) value.toLong().toString() else String.format(java.util.Locale.US, "%.1f", value)
 
 @Composable
 private fun TabOrderStep() {
@@ -798,48 +813,6 @@ private fun BatteryStep(model: OnboardingModel) {
             }
             TextButton(onClick = model::advance, enabled = !requesting) {
                 Text("Not now", color = colors.blue, fontSize = 17.sp, fontWeight = FontWeight.Medium)
-            }
-        }
-    }
-}
-
-@Composable
-private fun TelemetryStep(model: OnboardingModel) {
-    val colors = LocalAppColors.current
-    var showPreview by remember { mutableStateOf(false) }
-    if (showPreview) {
-        BackHandler { showPreview = false }
-        Column(Modifier.fillMaxSize().background(colors.groupedBackground)) {
-            com.loopandlearn.loopfollow.ui.components.NavBar("What's sent", onBack = { showPreview = false })
-            com.loopandlearn.loopfollow.ui.settings.TelemetryPreviewContent()
-        }
-        return
-    }
-    fun decide(enabled: Boolean) {
-        com.loopandlearn.loopfollow.helpers.TelemetryClient.recordDecision(enabled)
-        model.advance()
-    }
-    Column(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Icon(Icons.Outlined.Analytics, null, tint = colors.blue, modifier = Modifier.size(48.dp))
-            Text("Help us help you", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = colors.primaryText)
-            // ANDROID-DEVIATION: Says "Android version"; the app runs on Android.
-            Text(
-                "You can choose to share anonymous information with the developers to help improve LoopFollow — such as app and Android version, device type, which app you're following, and a few settings. Your health data, credentials, time zone, and logs remain on your device.",
-                fontSize = 17.sp,
-                color = colors.secondaryText,
-            )
-            Row(Modifier.clickable { showPreview = true }, verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.FindInPage, null, tint = colors.blue, modifier = Modifier.size(18.dp))
-                Text("See exactly what's sent", fontSize = 15.sp, color = colors.blue, modifier = Modifier.padding(start = 6.dp))
-            }
-            Text("You can change this any time in Settings → General → Diagnostics.", fontSize = 15.sp, color = colors.secondaryText)
-        }
-        Spacer(Modifier.weight(1f))
-        Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            PrimaryButton("Yes, send anonymous stats", modifier = Modifier.fillMaxWidth()) { decide(true) }
-            TextButton(onClick = { decide(false) }) {
-                Text("No thanks", color = colors.blue, fontSize = 17.sp, fontWeight = FontWeight.Medium)
             }
         }
     }

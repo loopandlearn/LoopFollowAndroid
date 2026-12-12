@@ -11,14 +11,15 @@ import com.loopandlearn.loopfollow.helpers.UnitSettingsStore
 import com.loopandlearn.loopfollow.helpers.nowSeconds
 import com.loopandlearn.loopfollow.storage.Prefs
 import com.loopandlearn.loopfollow.storage.Storage
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.doubleOrNull
+import com.loopandlearn.loopfollow.watch.GlucoseBand
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
 
 enum class BGColor { GREEN, YELLOW, RED, YESTERDAY }
 
@@ -149,10 +150,10 @@ class ChartData(
             return final.ifEmpty { null }
         }
 
-        private fun colorFor(sgv: Int, low: Double, high: Double): BGColor = when {
-            sgv >= high -> BGColor.YELLOW
-            sgv <= low -> BGColor.RED
-            else -> BGColor.GREEN
+        private fun colorFor(sgv: Int, low: Double, high: Double): BGColor = when (UnitSettingsStore.glucoseBand(sgv.toDouble(), low to high)) {
+            GlucoseBand.HIGH -> BGColor.YELLOW
+            GlucoseBand.LOW -> BGColor.RED
+            GlucoseBand.IN_RANGE -> BGColor.GREEN
         }
 
         private fun makeRuns(points: List<BGPoint>): List<BGRun> {
@@ -339,10 +340,17 @@ class ChartData(
             val kinds = ChartHistory.PaneKind.entries.filter { it.isEnabled }
             val showSmoothed = Storage.showSmoothedBG.value && Storage.device.value != "Loop"
             val historyStart = domainStart - ChartHistory.MAX_JOIN_GAP
-            val samples = if (kinds.isEmpty() && !showSmoothed) emptyList() else com.loopandlearn.loopfollow.engine.DeviceStatusHistory.state.samples.filter { it.date >= historyStart }
+            var samples = if (kinds.isEmpty() && !showSmoothed) emptyList() else com.loopandlearn.loopfollow.engine.DeviceStatusHistory.state.samples.filter { it.date >= historyStart }
+            // Loop's activity is computed from treatments, not read from devicestatus.
+            if (ChartHistory.PaneKind.INSULIN_ACTIVITY in kinds && e.loopInsulinActivity.isNotEmpty()) {
+                samples = (samples + e.loopInsulinActivity.filter { it.date >= historyStart }.map { com.loopandlearn.loopfollow.engine.DeviceStatusHistorySample(it.date, insulinActivity = it.value) })
+                    .sortedBy { it.date }
+            }
+            // Same reach as the BG forecast lines.
+            val insulinForecast = e.insulinForecast?.clipped(now + Storage.predictionToLoad.value * 3600)
             val mainPlacement = Storage.historyCurvePlacement.value == com.loopandlearn.loopfollow.storage.HistoryCurvePlacement.MAIN_GRAPH
-            val panes = if (mainPlacement) emptyList() else kinds.mapNotNull { ChartHistory.pane(it, samples) }
-            val overlay = if (mainPlacement) ChartHistory.overlay(kinds, samples, minOf(maxBG * 0.22, low * 0.9)) else emptyList()
+            val panes = if (mainPlacement) emptyList() else kinds.mapNotNull { ChartHistory.pane(it, samples, insulinForecast) }
+            val overlay = if (mainPlacement) ChartHistory.overlay(kinds, samples, minOf(maxBG * 0.22, low * 0.9), insulinForecast) else emptyList()
             val smoothed = if (showSmoothed) ChartHistory.points(samples) { it.smoothedBG } else emptyList()
 
             return ChartData(

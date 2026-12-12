@@ -33,6 +33,7 @@ object Storage {
     val maxFat = storageValue("maxFat", 30.0)
     val mealWithBolus = storageValue("mealWithBolus", false)
     val mealWithFatProtein = storageValue("mealWithFatProtein", false)
+    val watchRemoteCommands = storageValue("watchRemoteCommands", true)
 
     val backgroundRefreshType = storageValue("backgroundRefreshType", BackgroundRefreshType.FOREGROUND_SERVICE)
 
@@ -128,6 +129,8 @@ object Storage {
     val showIOBGraph = storageValue("showIOBGraph", false)
     val showCOBGraph = storageValue("showCOBGraph", false)
     val showSensitivityRatioGraph = storageValue("showSensitivityRatioGraph", false)
+    val showInsulinActivityGraph = storageValue("showInsulinActivityGraph", false)
+    val loopInsulinModel = storageValue("loopInsulinModel", LoopInsulinModel.RAPID_ACTING_ADULT)
     val showSmoothedBG = storageValue("showSmoothedBG", false)
     val historyCurvePlacement = storageValue("historyCurvePlacement", HistoryCurvePlacement.SEPARATE)
 
@@ -199,6 +202,7 @@ object Storage {
 
     val loopAPNSQrCodeURL = storageValue("loopAPNSQrCodeURL", "", secret = true)
     val loopMaxFutureCarbHours = storageValue("loopMaxFutureCarbHours", 1)
+    val loopLollipopAbsorptionMinutes = storageValue("loopLollipopAbsorptionMinutes", 30)
 
     val bolusIncrement = storageValue("bolusIncrement", 0.05)
     val bolusIncrementDetected = storageValue("bolusIncrementDetected", false)
@@ -207,11 +211,14 @@ object Storage {
     val remoteMealHistory = storageValue("remoteMealHistory", emptyList<com.loopandlearn.loopfollow.remote.RemoteMealHistoryEntry>())
 
     // Telemetry: see helpers/Telemetry.kt.
+    // Sharing is on unless the user turned it off; a stored `false` is always an
+    // explicit choice, because the default is never written.
     val telemetryEnabled = storageValue("telemetryEnabled", true)
-    val telemetryConsentDecisionMade = storageValue("telemetryConsentDecisionMade", false)
     val telemetryLastSentAt = storageValue<Long?>("telemetryLastSentAt", null)
     /** [com.loopandlearn.loopfollow.helpers.TelemetryClient.buildIdentifier] at the last successful send. */
     val telemetryLastSentBuild = storageValue("telemetryLastSentBuild", "")
+    val telemetryLastAttemptAt = storageValue<Long?>("telemetryLastAttemptAt", null)
+    val telemetryLastFailureReason = storageValue<String?>("telemetryLastFailureReason", null)
     /** Process start times (epoch millis) within the last 7 days. */
     val telemetryColdLaunchTimes = storageValue("telemetryColdLaunchTimes", emptyList<Long>())
     /** Random UUID sent as `idfv`, created on first use. */
