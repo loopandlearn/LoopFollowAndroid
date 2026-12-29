@@ -269,7 +269,7 @@ fun MainEngine.updateDeviceStatusDisplay(jsonDeviceStatus: List<JsonObject>) {
         if (currentDeviceIsLoop) clearOpenAPSPredictionGraph() else clearLoopPredictionGraph()
     }
 
-    val secondsAgo = nowSeconds() - (Observable.alertLastLoopTime.value ?: 0.0)
+    val secondsAgo = maxOf(0.0, nowSeconds() - (Observable.alertLastLoopTime.value ?: 0.0))
     var interval = when {
         secondsAgo >= 20 * 60 -> 5 * 60.0
         secondsAgo >= 10 * 60 -> 60.0

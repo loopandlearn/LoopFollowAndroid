@@ -315,4 +315,38 @@ class LastLoopTimeTest {
             assertEquals(idle, LastLoopTime.trioCycleDuringTemp(idle, temp, start - 600, start - 1)!!, 0.0)
         }
     }
+
+    // Clocks running ahead
+
+    @Test fun aLoopTimeUpToAMinuteAfterNowCountsALaterOneDoesNot() {
+        val now = seconds("2026-12-03T10:00:00Z")
+        for ((time, counts) in listOf("2026-12-03T10:00:59Z" to true, "2026-12-03T10:01:01Z" to false, "2037-01-01T00:00:00Z" to false)) {
+            val expected = if (counts) seconds(time) else null
+            val trio = trioStatus(enacted = enacted(time), clock = "2026-12-03T09:59:00Z")
+            val loop = buildJsonObject {
+                put("device", "loop://iPhone")
+                putJsonObject("pump") { put("clock", time) }
+            }
+            val loopTimestamp = buildJsonObject {
+                put("device", "loop://iPhone")
+                putJsonObject("loop") { put("timestamp", time) }
+            }
+            val openAPS = trioStatus(clock = time, device = "openaps://AndroidAPS")
+            for (status in listOf(trio, loop, loopTimestamp, openAPS)) {
+                assertEquals(time, expected, LastLoopTime.resolve(status, now))
+            }
+            assertEquals(time, expected, LastLoopTime.trioEnactedTime(trio, now))
+            val request = buildJsonObject {
+                put("device", "Trio")
+                putJsonObject("openaps") {
+                    putJsonObject("suggested") {
+                        put("deliverAt", time)
+                        put("duration", 30)
+                    }
+                }
+            }
+            assertEquals(time, expected, LastLoopTime.trioTempRequest(request, now))
+        }
+    }
 }
+
