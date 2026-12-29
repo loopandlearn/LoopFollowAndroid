@@ -43,7 +43,8 @@ sealed class Route {
     data class DexcomSettings(val fromSetup: Boolean = false) : Route()
     data class Feature(val item: TabItem) : Route()
     data object AlarmSettings : Route()
-    data object AddAlarm : Route()
+    /** [type] limits the picker to one alarm type. */
+    data class AddAlarm(val type: com.loopandlearn.loopfollow.alarm.AlarmType? = null) : Route()
     data class EditAlarm(val id: String, val isNew: Boolean) : Route()
     data object GeneralSettings : Route()
     data object AppIconSettings : Route()
@@ -172,7 +173,7 @@ private fun RouteContent(route: Route, nav: NavStack) {
         }, onImport = { nav.push(Route.ImportExportSettings) }, closeLabel = if (route.fromSetup) "Close" else null)
         is Route.Feature -> FeatureRoot(route.item, nav, isRoot = false)
         Route.AlarmSettings -> AlarmSettingsScreen(onBack = { nav.pop() })
-        Route.AddAlarm -> AddAlarmScreen(nav)
+        is Route.AddAlarm -> AddAlarmScreen(nav, route.type)
         is Route.EditAlarm -> AlarmEditorScreen(nav, route.id, route.isNew)
         Route.GeneralSettings -> com.loopandlearn.loopfollow.ui.settings.GeneralSettingsScreen(nav, onBack = { nav.pop() })
         Route.AppIconSettings -> com.loopandlearn.loopfollow.ui.settings.AppIconSettingsScreen(onBack = { nav.pop() })

@@ -32,11 +32,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Cancel
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Remove
-import androidx.compose.material.icons.outlined.Restaurant
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Sync
-import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.outlined.Vaccines
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -90,7 +86,6 @@ import com.loopandlearn.loopfollow.remote.RemoteCommandScreenOrigin
 import com.loopandlearn.loopfollow.remote.loop.LoopAPNSPayload
 import com.loopandlearn.loopfollow.remote.loop.LoopAPNSService
 import com.loopandlearn.loopfollow.remote.loop.LoopCommands
-import com.loopandlearn.loopfollow.remote.profiles.ProfileRemote
 import com.loopandlearn.loopfollow.remote.loop.TOTPGenerator
 import com.loopandlearn.loopfollow.remote.loop.TOTPService
 import com.loopandlearn.loopfollow.remote.loop.dateUsingCurrentSeconds
@@ -156,27 +151,23 @@ fun LoopRemoteScreen(nav: NavStack, onBack: (() -> Unit)?) {
     val deviceToken by Storage.deviceToken.flow.collectAsStateWithLifecycle()
     val bundleId by Storage.bundleId.flow.collectAsStateWithLifecycle()
     var info by remember { mutableStateOf<RemoteAlert?>(null) }
-    val configured = keyId.isNotEmpty() && apnsKey.isNotEmpty() && !teamId.isNullOrEmpty() && qrCode.isNotEmpty() &&
-        deviceToken.isNotEmpty() && bundleId.isNotEmpty()
+    val state = remember(keyId, apnsKey, teamId, qrCode, deviceToken, bundleId, remoteCommands, loopRemoteCommands) {
+        RemoteCommandState.current()
+    }
 
     NavScreen("Loop Remote Control", onBack = onBack) {
-        if (configured) {
-            Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    CommandButton("Meal", Icons.Outlined.Restaurant, false, Modifier.weight(1f)) { nav.push(Route.LoopCarbs()) }
-                    CommandButton("Bolus", Icons.Outlined.Vaccines, false, Modifier.weight(1f)) { nav.push(Route.LoopBolus()) }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    CommandButton("Overrides", Icons.Outlined.Tune, override != null, Modifier.weight(1f)) { nav.push(Route.LoopOverrides) }
-                    if (ProfileRemote.LOOP.supportsAny(ProfileRemote.LOOP.acceptedCommands(remoteCommands, loopRemoteCommands))) {
-                        CommandButton("Profiles", Icons.Outlined.Sync, false, Modifier.weight(1f)) { nav.push(Route.TherapyProfiles(ProfileRemote.LOOP)) }
-                    } else {
-                        UnavailableCommandButton("Profiles", Icons.Outlined.Sync, Modifier.weight(1f)) {
-                            info = RemoteAlert(
-                                "Profiles Not Available",
-                                "Loop has not said it accepts profile commands. It does once it has a pump and a maximum basal rate set up and can receive remote commands. An older Loop also needs the Profile Save & Load customization, added with the Loop and Learn Customization Select script.",
-                            )
-                        }
+        if (state.loopApnsConfigured) {
+            CommandGrid(remoteCommandEntries(state)) { entry ->
+                if (entry.isAvailable) {
+                    CommandButton(entry.screen.title, entry.screen.icon, entry.screen == RemoteCommandScreen.OVERRIDES && override != null, Modifier.weight(1f)) {
+                        nav.push(entry.route())
+                    }
+                } else {
+                    UnavailableCommandButton(entry.screen.title, entry.screen.icon, Modifier.weight(1f)) {
+                        info = RemoteAlert(
+                            "Profiles Not Available",
+                            "Loop has not said it accepts profile commands. It does once it has a pump and a maximum basal rate set up and can receive remote commands. An older Loop also needs the Profile Save & Load customization, added with the Loop and Learn Customization Select script.",
+                        )
                     }
                 }
             }
