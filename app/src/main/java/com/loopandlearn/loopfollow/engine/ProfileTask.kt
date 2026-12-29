@@ -64,7 +64,7 @@ fun MainEngine.updateProfile(profileData: NSProfile) {
     basalProfile = store.basal.map { BasalProfileEntry(it.value, it.time, it.timeAsSeconds) }
 
     // Don't process the basal or draw the graph until after the BG has been processed and drawn.
-    if (firstGraphLoad || basalProfile.isEmpty()) return
+    if (firstGraphLoad) return
 
     updateBasalScheduleData()
     updateLoopInsulinActivity()

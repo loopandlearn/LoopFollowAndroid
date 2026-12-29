@@ -81,7 +81,7 @@ Each entry: **title**: what differs and why. Code: Android location. iOS: the co
 
 ## Graph
 
-- **Basal schedule before its first entry**: when the current time is before the first scheduled basal entry of the day, the schedule continues from the previous day's last entry. iOS steps past the start of the schedule array there. Code: `engine/ProfileTask.kt` (`updateProfile`). iOS: `Controllers/Nightscout/Profile.swift`.
+- **Basal schedule before its first entry**: when the current time is before the first scheduled basal entry of the day, the schedule continues from the previous day's last entry. iOS steps past the start of the schedule array there. Code: `engine/ProfileTask.kt` (`updateBasalScheduleData`). iOS: `Controllers/Nightscout/Profile.swift` (`updateBasalScheduleData`).
 
 ## Home
 
