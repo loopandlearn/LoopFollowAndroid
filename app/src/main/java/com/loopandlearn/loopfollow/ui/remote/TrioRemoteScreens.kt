@@ -471,7 +471,7 @@ fun TrioOverrideScreen(onBack: () -> Unit) {
                     }
                     FormDivider()
                     FormRow(onClick = {
-                        alert = RemoteAlert("Cancel Override", "Are you sure you want to cancel the active override?", confirmTitle = "Confirm", onConfirm = {
+                        alert = RemoteAlert("Cancel Override", "Are you sure you want to cancel the active override?", confirmTitle = "Confirm", prominent = true, onConfirm = {
                             run({ TrioRemote.cancelOverride() }, "sendCancelOverridePushNotification")
                         })
                     }) {
@@ -488,7 +488,7 @@ fun TrioOverrideScreen(onBack: () -> Unit) {
                     overrides.forEachIndexed { i, o ->
                         if (i > 0) FormDivider()
                         FormRow(onClick = {
-                            alert = RemoteAlert("Activate Override", "Do you want to activate the override '${o.name}'?", confirmTitle = "Confirm", onConfirm = {
+                            alert = RemoteAlert("Activate Override", "Do you want to activate the override '${o.name}'?", confirmTitle = "Confirm", prominent = true, onConfirm = {
                                 run({ TrioRemote.startOverride(o.name) }, "sendOverridePushNotification for override: ${o.name}")
                             })
                         }) {

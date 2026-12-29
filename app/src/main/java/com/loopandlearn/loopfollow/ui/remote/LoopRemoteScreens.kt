@@ -828,6 +828,7 @@ fun LoopOverridePresetsScreen(onBack: () -> Unit) {
                                     "Cancel Override",
                                     "Are you sure you want to cancel the active override?",
                                     confirmTitle = "Confirm",
+                                    prominent = true,
                                     onConfirm = { cancelOverride() },
                                 )
                             }) {

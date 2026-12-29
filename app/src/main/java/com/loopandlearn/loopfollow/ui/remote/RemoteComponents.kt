@@ -228,6 +228,8 @@ data class RemoteAlert(
     val onDismiss: (() -> Unit)? = null,
     /** Shows the confirm button in red, for an action that changes dosing at once or removes something. */
     val destructive: Boolean = false,
+    /** Fills the confirm button in blue, which marks it as the one that sends the command next to a plain Cancel. */
+    val prominent: Boolean = false,
 )
 
 @Composable
@@ -238,10 +240,21 @@ fun RemoteAlertDialog(alert: RemoteAlert?, onClose: () -> Unit) {
         title = { Text(alert.title) },
         text = { Text(alert.message) },
         confirmButton = {
-            TextButton(onClick = {
+            val confirm = {
                 onClose()
                 (alert.onConfirm ?: alert.onDismiss)?.invoke()
-            }) { Text(alert.confirmTitle ?: "OK", color = if (alert.destructive) LocalAppColors.current.red else Color.Unspecified) }
+                Unit
+            }
+            if (alert.prominent) {
+                Button(
+                    onClick = confirm,
+                    colors = ButtonDefaults.buttonColors(containerColor = LocalAppColors.current.blue, contentColor = Color.White),
+                ) { Text(alert.confirmTitle ?: "OK") }
+            } else {
+                TextButton(onClick = confirm) {
+                    Text(alert.confirmTitle ?: "OK", color = if (alert.destructive) LocalAppColors.current.red else Color.Unspecified)
+                }
+            }
         },
         dismissButton = if (alert.onConfirm != null) {
             { TextButton(onClick = onClose) { Text("Cancel") } }
