@@ -58,6 +58,7 @@ Each entry: **title**: what differs and why. Code: Android location. iOS: the co
 ## Statistics
 
 - **Temp basal entries**: kept for the whole app session, so reopening the screen with otherwise complete data still shows Actual Basal. Code: `engine/stats/StatsDataService.kt`. iOS: `Stats/StatsDataService.swift`.
+- **Glucose cache reaches the end of the range**: stored readings are used without a new download only when the newest one is within an hour of the end of the range (or of now), so a later end date fetches the added days. iOS checks only the count and the oldest reading. Code: `engine/stats/StatsDataService.kt` (`bgCoversRange`). iOS: `Stats/StatsDataService.swift` (`ensureDataAvailable`).
 
 ## Import/Export
 

@@ -10,7 +10,6 @@ import com.loopandlearn.loopfollow.engine.ShareGlucoseData
 import com.loopandlearn.loopfollow.engine.deduplicateBGReadings
 import com.loopandlearn.loopfollow.engine.findNearestBGbyTime
 import com.loopandlearn.loopfollow.engine.findNearestBolusbyTime
-import com.loopandlearn.loopfollow.helpers.Globals
 import com.loopandlearn.loopfollow.helpers.LogManager
 import com.loopandlearn.loopfollow.helpers.nowSeconds
 import com.loopandlearn.loopfollow.nightscout.EventType
@@ -25,16 +24,30 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
 import kotlin.math.roundToInt
 
+/**
+ * The entries query for a date range (epoch seconds). It filters on `date`, which every uploader sets, and has room for
+ * one reading per minute.
+ */
+internal fun bgQuery(days: Int, start: Double, end: Double): Map<String, String> = mapOf(
+    "count" to "${days * 24 * 60}",
+    "find[date][\$gte]" to "${(start * 1000).toLong()}",
+    "find[date][\$lte]" to "${(end * 1000).toLong()}",
+    "find[type][\$ne]" to "cal",
+)
+
+/**
+ * The length of a temp basal in minutes, from `durationInMilliseconds` when the uploader sets it. AndroidAPS rounds
+ * `duration` to whole minutes, which makes short records 0.
+ */
+internal fun tempBasalMinutes(entry: JsonObject): Double? =
+    entry.double("durationInMilliseconds")?.let { it / 60_000 } ?: entry.double("duration")
+
 /** Downloads BG and treatments for the selected range into [StatsStore]. */
 class StatsDataFetcher(private val dataService: StatsDataService) {
     suspend fun fetchBGData(days: Int) {
         if (!MainEngine.isNightscoutEnabled()) return
 
-        val parameters = mapOf(
-            "count" to "${days * Globals.MAX_EXPECTED_UPLOADERS * 24 * 60 / 5}",
-            "find[dateString][\$gte]" to NightscoutUtils.formatISO(dataService.startDate),
-            "find[type][\$ne]" to "cal",
-        )
+        val parameters = bgQuery(days, dataService.startDate, dataService.endDate)
 
         val entries = try {
             NightscoutUtils.executeRequest(EventType.SGV, parameters).objectList()
@@ -240,7 +253,7 @@ class StatsDataFetcher(private val dataService: StatsDataService) {
             if (dateTimeStamp < cutoffTime) continue
 
             val basalRate = currentEntry.double("absolute") ?: continue
-            val duration = currentEntry.double("duration") ?: 0.0
+            val duration = tempBasalMinutes(currentEntry) ?: 0.0
 
             // A temp basal ends when the next one starts.
             var effectiveDuration = duration
@@ -265,7 +278,7 @@ class StatsDataFetcher(private val dataService: StatsDataService) {
                 val priorEntry = tempArray[i - 1]
                 val priorDateTimeStamp = basalEntryDate(priorEntry)
                 if (priorDateTimeStamp != null) {
-                    val priorDuration = priorEntry.double("duration") ?: 0.0
+                    val priorDuration = tempBasalMinutes(priorEntry) ?: 0.0
                     val priorEndTime = priorDateTimeStamp + priorDuration * 60
                     if (dateTimeStamp - priorEndTime > 15) addGap(priorEndTime, dateTimeStamp)
                 }

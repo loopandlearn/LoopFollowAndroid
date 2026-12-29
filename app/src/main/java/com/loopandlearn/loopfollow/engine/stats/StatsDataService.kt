@@ -22,6 +22,18 @@ object StatsStore {
     val tempBasalEntries = mutableListOf<TempBasalEntry>()
 }
 
+/**
+ * Whether the readings at [dates] (epoch seconds) cover the range from [start] to [end], so that no download is needed.
+ *
+ * ANDROID-DEVIATION: the newest reading must be within an hour of the end of the range (or of now). A download stops at
+ * the end of its range, so a range with a later end needs a new one. iOS checks only the count and the oldest reading.
+ */
+internal fun bgCoversRange(dates: List<Double>, start: Double, end: Double, days: Int, now: Double): Boolean {
+    val inRange = dates.filter { it in start..end }
+    if (inRange.size < maxOf(days * 6, 12)) return false
+    return inRange.min() <= start + 24 * 60 * 60 && inRange.max() >= minOf(end, now) - 60 * 60
+}
+
 /** The selected date range and the data inside it. */
 class StatsDataService {
     var daysToAnalyze: Int = 14
@@ -42,19 +54,16 @@ class StatsDataService {
         val endTime = endDate
         fun inRange(date: Double) = date >= cutoffTime && date <= endTime
 
-        val oldestBG = StatsStore.bgData.filter { inRange(it.date) }.minOfOrNull { it.date }
         val oldestBolus = StatsStore.bolusData.filter { inRange(it.date) }.minOfOrNull { it.date }
         val oldestCarb = StatsStore.carbData.filter { inRange(it.date) }.minOfOrNull { it.date }
         val oldestBasal = StatsStore.basalData.filter { inRange(it.date) }.minOfOrNull { it.date }
 
-        val bgDataCount = StatsStore.bgData.count { inRange(it.date) }
         val bolusDataCount = StatsStore.bolusData.count { inRange(it.date) }
         val carbDataCount = StatsStore.carbData.count { inRange(it.date) }
         val basalDataCount = StatsStore.basalData.count { inRange(it.date) }
 
         val day = 24 * 60 * 60
-        val minExpectedBGEntries = maxOf(daysToAnalyze * 6, 12)
-        val hasEnoughBGData = bgDataCount >= minExpectedBGEntries && (oldestBG ?: endTime) <= cutoffTime + day
+        val hasEnoughBGData = bgCoversRange(StatsStore.bgData.map { it.date }, cutoffTime, endTime, daysToAnalyze, nowSeconds())
         val minExpectedTreatmentEntries = maxOf(daysToAnalyze, 1)
         val hasEnoughTreatmentData = (bolusDataCount + carbDataCount + basalDataCount) >= minExpectedTreatmentEntries &&
             (oldestBolus ?: endTime) <= cutoffTime + day &&
