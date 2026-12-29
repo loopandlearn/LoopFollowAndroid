@@ -207,7 +207,8 @@ data class Treatment(
                             sawAutomatic = isAutomatic
                             entries.add(Treatment("$nsId-smb", TreatmentType.BOLUS_AUTOMATIC, date, u(insulin), if (isSMB || isTrioSMBType) "SMB" else "Automatic Bolus", TreatmentIcon.TRIANGLE_DOWN, TreatmentColor.BLUE, nearestBG()))
                         } else {
-                            entries.add(Treatment("$nsId-bolus", TreatmentType.BOLUS_MANUAL, date, u(insulin), "Bolus", TreatmentIcon.DOT, TreatmentColor.BLUE, nearestBG()))
+                            val subtitle = if (eventType == "External Insulin") "External Insulin" else "Bolus"
+                            entries.add(Treatment("$nsId-bolus", TreatmentType.BOLUS_MANUAL, date, u(insulin), subtitle, TreatmentIcon.DOT, TreatmentColor.BLUE, nearestBG()))
                         }
                     }
                 }
