@@ -10,7 +10,8 @@ class DeviceStatusQueryTest {
         assertEquals("true", query["find[\$or][0][loop][\$exists]"])
         assertEquals("true", query["find[\$or][1][openaps][\$exists]"])
         assertEquals("2026-12-02T14:26:40.000Z", query["find[created_at][\$gte]"])
-        assertEquals(4, query.size)
+        assertEquals("2026-12-03T14:27:40.000Z", query["find[created_at][\$lte]"])
+        assertEquals(5, query.size)
     }
 
     @Test fun theFallbackQueryAsksForTheNewestRecordOfAnyKind() {
