@@ -340,8 +340,12 @@ object MainEngine {
         for (entry in bgData) {
             if (entry.sgv > topBG - maxBGOffset) topBG = entry.sgv + maxBGOffset
         }
-        // Profile processing defers the scheduled-basal segments until the first BG render.
-        if (bgData.isNotEmpty()) firstGraphLoad = false
+        // Profile processing defers the scheduled-basal segments until the first BG render, which builds the line
+        // from a profile that loaded first.
+        if (firstGraphLoad && bgData.isNotEmpty()) {
+            firstGraphLoad = false
+            updateBasalScheduleData()
+        }
         chartChanged()
     }
     fun updatePredictionGraph() {

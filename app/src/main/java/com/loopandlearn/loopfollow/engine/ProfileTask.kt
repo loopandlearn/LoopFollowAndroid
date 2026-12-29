@@ -66,6 +66,17 @@ fun MainEngine.updateProfile(profileData: NSProfile) {
     // Don't process the basal or draw the graph until after the BG has been processed and drawn.
     if (firstGraphLoad || basalProfile.isEmpty()) return
 
+    updateBasalScheduleData()
+    updateLoopInsulinActivity()
+}
+
+/**
+ * Rebuilds the scheduled basal line (the dotted one) from the loaded profile. Called when the profile loads, and on
+ * the first BG render, since a profile that loads before it is held back until then.
+ */
+fun MainEngine.updateBasalScheduleData() {
+    if (basalProfile.isEmpty()) return
+
     data class Segment(val basalRate: Double, val startDate: Double, val endDate: Double)
     val basalSegments = mutableListOf<Segment>()
 
@@ -122,5 +133,4 @@ fun MainEngine.updateProfile(profileData: NSProfile) {
     basalScheduleData = result
 
     if (Storage.graphBasal.value) updateBasalScheduledGraph()
-    updateLoopInsulinActivity()
 }
